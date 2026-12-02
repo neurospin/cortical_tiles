@@ -62,6 +62,8 @@ class GraphError(Exception):
 class GraphStep:
     """One graph step on tmp_path, its conversion replaced by ``convert``; ``fail_first`` makes the first graph raise.
 
+    ``qc_path`` is the --qc_path of the step: empty by default, set by the QC harness of test_unit_scan_qc_rows.
+
     Failing the first graph met, not a named one, keeps each test independent of the order of ``glob``.
     """
 
@@ -71,6 +73,7 @@ class GraphStep:
         self.out = tmp_path / "derivatives"
         self.skip_dir = tmp_path / "skip_lists"
         self.bids = True
+        self.qc_path = ""
         self.fail_first = False
         self.failed_graphs = []
         self.convert_calls = 0
@@ -100,7 +103,7 @@ class GraphStep:
             "parallel": False,
             "path_to_graph": PATH_TO_GRAPH,
             "bids": self.bids,
-            "qc_path": "",
+            "qc_path": self.qc_path,
             "skip_dir": str(self.skip_dir),
         }
         if self.name == "generate_skeletons":

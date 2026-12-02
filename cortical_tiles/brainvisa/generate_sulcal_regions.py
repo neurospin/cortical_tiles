@@ -11,6 +11,7 @@ import sys
 
 from cortical_tiles.brainvisa.utils.crop_subjects import \
     NoValidSubjectError, exclude_empty_crops, mirror_empty_crops
+from cortical_tiles.brainvisa.utils import scan_qc
 from cortical_tiles.brainvisa.utils.folder import get_nth_parent_dir
 from cortical_tiles.brainvisa.utils.skip_list import \
     clear_skip_list, load_skip_entries, load_skipped, session_key
@@ -405,12 +406,19 @@ def generate_sulcal_regions(regions, sides, input_types,
     return result
 
 
-def _keeps_a_session(config, side, subject, skipped):
-    """Tells if a graph key of subject lies outside skipped, or subject has no graph"""
+def _keeps_a_session(config, side, subject, skipped, rows):
+    """Tells if a graph key of subject lies outside skipped and QC rows keep it
+
+    A subject with no graph follows the QC verdict of its own folder.
+    """
     graphs = resolve_subject_graphs(join(config["graphs_dir"], subject),
                                     _graph_spec(config))[side]
     keys = {session_key(subject, graph, True) for graph in graphs}
-    result = not keys or bool(keys - skipped)
+    if not keys:
+        result = scan_qc.is_scan_kept(subject, rows)
+    else:
+        result = any(key not in skipped and scan_qc.is_scan_kept(key, rows)
+                     for key in keys)
     assert isinstance(result, bool), \
         "_keeps_a_session post: isinstance(result, bool)"
     return result
@@ -423,12 +431,13 @@ def valid_subjects(config, side):
     """
     names = [basename(path)
              for path in _graph_subject_folders(config["graphs_dir"])]
-    kept = select_good_qc(names, config.get("skel_qc_path", ""))
     skipped = load_skipped(config["output_dir"], side)
     if not config.get("bids"):
-        return set(kept) - skipped
+        return set(select_good_qc(names, config.get("skel_qc_path", ""))) - skipped
+    rows = scan_qc.fetch_qc_rows(config.get("skel_qc_path", ""))
+    kept = scan_qc.compute_kept_folders(names, rows)
     return {subject for subject in kept if subject not in skipped
-            and _keeps_a_session(config, side, subject, skipped)}
+            and _keeps_a_session(config, side, subject, skipped, rows)}
 
 
 def _log_side_summary(side, side_entries, clause):

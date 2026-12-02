@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from os.path import abspath, basename, exists
 
 from cortical_tiles.brainvisa import subject_cli
-from cortical_tiles.brainvisa.utils import skip_list
+from cortical_tiles.brainvisa.utils import scan_qc, skip_list
 from cortical_tiles.brainvisa.utils.constants import (
     _JUNCTION_DEFAULT,
     _QC_PATH_DEFAULT,
@@ -20,7 +20,7 @@ from cortical_tiles.brainvisa.utils.constants import (
 from cortical_tiles.brainvisa.utils.folder import create_folder
 from cortical_tiles.brainvisa.utils.logs import setup_log
 from cortical_tiles.brainvisa.utils.skip_list import session_key
-from cortical_tiles.brainvisa.utils.subjects import get_number_subjects, is_it_a_subject
+from cortical_tiles.brainvisa.utils.subjects import get_number_subjects, is_it_a_subject, select_good_qc
 
 SRC_DIR_HELP = "Source directory where the graph data lies. Default is : " + _SRC_DIR_DEFAULT
 SIDE_HELP = "Hemisphere side. Default is : " + _SIDE_DEFAULT
@@ -139,6 +139,7 @@ class GraphStep(subject_cli.GraphStepInputs):  # noqa: V102 - used by the graph 
         self.bids = bids
         self.side_dir = f"{output_dir}/{self.side}"
         self.skipped_keys = frozenset()
+        self.qc_rows = None
         create_folder(abspath(self.side_dir))
 
     @classmethod  # noqa: V105 - used by the graph step modules
@@ -151,6 +152,13 @@ class GraphStep(subject_cli.GraphStepInputs):  # noqa: V102 - used by the graph 
         filenames = sorted(glob.glob(f"{self.src_dir}/*"))
         return [basename(filename) for filename in filenames if is_it_a_subject(filename)]
 
+    def select_qc_subjects(self, list_subjects):  # noqa: V105 - used by the graph step modules
+        """Returns the subjects QC keeps; in BIDS mode, also keeps the QC rows for the scan keys."""
+        if not self.bids:
+            return select_good_qc(list_subjects, self.qc_path)
+        self.qc_rows = scan_qc.fetch_qc_rows(self.qc_path)
+        return scan_qc.compute_kept_folders(list_subjects, self.qc_rows)
+
     def record_missing(self, subject, message):  # noqa: V105 - used by the graph step modules
         exc = FileNotFoundError(message)
         skip_list.record_skip(self.skip_dir, self.side, self.STEP, subject, exc)
@@ -160,7 +168,7 @@ class GraphStep(subject_cli.GraphStepInputs):  # noqa: V102 - used by the graph 
         first_failure = None
         for graph_file in list_graph_file:
             key = session_key(subject, graph_file, self.bids)
-            if self.bids and key in self.skipped_keys:
+            if self.bids and (key in self.skipped_keys or not scan_qc.is_scan_kept(key, self.qc_rows)):
                 continue
             try:
                 output_file = self.get_output_filename(subject, graph_file)
