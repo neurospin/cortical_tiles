@@ -56,7 +56,7 @@ from cortical_tiles.brainvisa import exception_handler
 from cortical_tiles.brainvisa import graph_step
 from cortical_tiles.brainvisa.subject_graphs import stop_on_several_labelling_sets
 from cortical_tiles.brainvisa.utils.subjects import \
-    select_subjects_int, select_good_qc
+    select_subjects_int
 from cortical_tiles.brainvisa.utils.parallel import define_njobs
 from cortical_tiles.brainvisa.utils.quality_checks import \
     compare_number_aims_files_with_expected, \
@@ -155,7 +155,7 @@ class GraphGenerateTransform(graph_step.GraphStep):
         list_subjects = self.listed_subjects()
         log.info(f"Number of subjects before qc = {len(list_subjects)}")
         self.prescan_listed(list_subjects)
-        list_subjects = select_good_qc(list_subjects, self.qc_path)
+        list_subjects = self.select_qc_subjects(list_subjects)
         skipped = load_skipped(self.skip_dir, self.side)
         self.skipped_keys = frozenset(skipped)  # noqa: V101 - used through graph_step.GraphStep
         list_subjects = [s for s in list_subjects if s not in skipped]

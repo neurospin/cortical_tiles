@@ -15,9 +15,9 @@ out of the stacks and cropped files of each region and side of the run.
 
 A subject QC removes stays in memory, with no skip-list entry:
 ``crop_subject_keys`` and ``cropped_subjects`` list the keys a step can meet,
-``qc_removed_subjects`` keeps those that pass QC by themselves or by their
-``subject_form``. A subject QC keeps with one stale crop and no resampled file
-is found by ``stale_crop_subjects`` and skip-listed by
+``qc_removed_subjects`` keeps those its own row keeps, or with no own row,
+the row of its ``subject_form``. A subject QC keeps with one stale crop and no
+resampled file is found by ``stale_crop_subjects`` and skip-listed by
 ``record_stale_crop_subjects``.
 """
 
@@ -29,8 +29,8 @@ import numpy as np
 import pandas as pd
 
 from cortical_tiles.brainvisa.utils.skip_list import \
-    SKIP_SIDES, load_skip_entries, record_skip, subject_form
-from cortical_tiles.brainvisa.utils.subjects import select_good_qc
+    SKIP_SIDES, load_skip_entries, record_skip
+from cortical_tiles.brainvisa.utils.scan_qc import fetch_qc_rows, is_scan_kept
 
 # Named set "run stacks": (stack, sample directory, cropped file kind)
 _RUN_STACKS = (
@@ -149,14 +149,13 @@ def record_one_sided_subjects(src_dir, side, skip_dir, step, excluded):
 
 
 def qc_removed_subjects(qc_path, keys):
-    """Returns the keys that QC keeps neither by themselves nor by their form
+    """Returns the keys QC removes
 
-    An empty qc_path keeps every key.
+    QC keeps a key its own row keeps, or with no own row, the row of its
+    subject_form. An empty qc_path keeps every key.
     """
-    forms = {key: subject_form(key) for key in keys}
-    kept = set(select_good_qc(sorted({*forms, *forms.values()}), qc_path))
-    return {key for key, form in forms.items()
-            if key not in kept and form not in kept}
+    rows = fetch_qc_rows(qc_path)
+    return {key for key in keys if not is_scan_kept(key, rows)}
 
 
 def cropped_subjects(crop_dir, side, kind):
