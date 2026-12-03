@@ -52,10 +52,13 @@ from soma import aims
 from cortical_tiles.brainvisa import exception_handler
 from cortical_tiles.brainvisa.utils.folder import create_folder
 from cortical_tiles.brainvisa.utils.subjects import get_number_subjects
+from cortical_tiles.brainvisa.utils.subjects import is_it_a_subject
 from cortical_tiles.brainvisa.utils.subjects import select_subjects_int
 from cortical_tiles.brainvisa.utils.logs import setup_log
 from cortical_tiles.brainvisa.utils.parallel import define_njobs
-from cortical_tiles.brainvisa.utils.skip_list import session_key
+from cortical_tiles.brainvisa.utils.skip_list import \
+    SubjectPrefixCollisionError, check_subject_prefixes, session_key, \
+    subject_candidates
 from cortical_tiles.brainvisa.utils.quality_checks import \
     compare_number_aims_files_with_expected, \
     get_not_processed_files_general
@@ -63,7 +66,7 @@ from cortical_tiles.brainvisa.utils.resample import resample
 from cortical_tiles.brainvisa.generate_ICBM2009c_transforms import \
     get_transform_filename
 from cortical_tiles.brainvisa.subject_graphs import GraphSpec, \
-    labelling_sets, resolve_subject_graphs
+    labelling_sets, resolve_subject_graphs, stop_on_subject_prefix_collision
 from cortical_tiles.config.logs import set_file_logger
 
 # Import constants
@@ -383,13 +386,29 @@ class RemoveVentricleFromVolume:
         """Returns the .trm path for one subject/side, matching what
         generate_ICBM2009c_transforms wrote at self.transform_dir."""
         subject_id = _get_subject_id(subject)
+        # session_key adds the session parts (BIDS) or the acquisition folder
+        # (classic) from graph_file: pass the subject folder, not the key, so
+        # they appear once.
         if self.bids:
-            # session_key adds the session parts from graph_file: pass the
-            # subject folder id, not the session key, so they appear once.
             subject_id = subject_id.partition("_")[0]
+        else:
+            subject_id = self._find_classic_folder(subject_id)
         side_transform_dir = join(self.transform_dir, side)
         return get_transform_filename(
             side_transform_dir, side, subject_id, graph_file, self.bids)
+
+    def _find_classic_folder(self, key):
+        """Returns the subject folder of morpho_dir that may own the classic
+        key (subject_candidates): key itself when none is a folder.
+        Raises SubjectPrefixCollisionError when several are folders."""
+        found = [candidate for candidate in subject_candidates(key)
+                 if isdir(join(self.morpho_dir, candidate))]
+        if len(found) >= 2:
+            raise SubjectPrefixCollisionError(found)
+        result = found[0] if found else key
+        assert len(result) <= len(key), \
+            "VentricleRemoval._find_classic_folder post: len(result) <= len(key)"
+        return result
 
     def _find_bids_graph_dir(self, subject, subject_id):
         """Returns the one folder below <morpho_dir>/<subject_id> that
@@ -445,8 +464,11 @@ class RemoveVentricleFromVolume:
                 path_filter=lambda rel: session_key(
                     subject_id, rel, True) == subject)
         else:
-            subject_id = subject
-            spec = GraphSpec(label=self.labelling_session)
+            subject_id = self._find_classic_folder(subject)
+            spec = GraphSpec(
+                label=self.labelling_session,
+                path_filter=lambda rel: session_key(
+                    subject_id, rel, False) == subject)
         return _find_labelled_graphs(join(self.morpho_dir, subject_id), spec,
                                      _get_side_list(self.side))
 
@@ -464,10 +486,11 @@ class RemoveVentricleFromVolume:
                 labelled_graph_file = join(
                     graph_dir, self.labelling_session, filename)
             else:
-                filename = f"{side}{subject}_{self.labelling_session}.arg"
+                folder = self._find_classic_folder(subject)
+                filename = f"{side}{folder}_{self.labelling_session}.arg"
                 labelled_graph_file = join(
                     self.morpho_dir,
-                    subject,
+                    folder,
                     self.path_to_graph,
                     self.labelling_session,
                     filename)
@@ -476,7 +499,12 @@ class RemoveVentricleFromVolume:
 
     def compute(self, number_subjects):
         """Loops over subjects and remove ventricle from volumes.
+
+        Outside BIDS mode, raises SubjectPrefixCollisionError first when
+        subject folders of morpho_dir share an underscore prefix.
         """
+        if not self.bids:
+            check_subject_prefixes(_subject_folder_names(self.morpho_dir))
         # Gets list of subjects
         log.debug(f"src_dir = {self.src_dir}")
         log.debug(f"reg exp = {self.expr}")
@@ -527,6 +555,16 @@ class RemoveVentricleFromVolume:
         compare_number_aims_files_with_expected(self.output_dir, list_subjects)
 
 
+def _subject_folder_names(morpho_dir):
+    """Returns the sorted subject folder names of morpho_dir."""
+    result = [basename(path)
+              for path in sorted(glob.glob(f"{glob.escape(str(morpho_dir))}/*"))
+              if is_it_a_subject(path)]
+    assert result == sorted(result), \
+        "VentricleRemoval._subject_folder_names post: result == sorted(result)"
+    return result
+
+
 def remove_ventricle(src_dir=_SRC_DIR_DEFAULT,
                      output_dir=_OUTPUT_DIR_DEFAULT,
                      morpho_dir=_SRC_DIR_DEFAULT,
@@ -559,6 +597,7 @@ def remove_ventricle(src_dir=_SRC_DIR_DEFAULT,
 
 
 @exception_handler
+@stop_on_subject_prefix_collision
 def main(argv):
     """Reads argument line and remove ventricle from volumes
     Args:

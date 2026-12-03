@@ -53,7 +53,8 @@ from p_tqdm import p_map
 
 from cortical_tiles.brainvisa import exception_handler
 from cortical_tiles.brainvisa import graph_step
-from cortical_tiles.brainvisa.subject_graphs import stop_on_several_labelling_sets
+from cortical_tiles.brainvisa.subject_graphs import stop_on_several_labelling_sets, \
+    stop_on_subject_prefix_collision
 from cortical_tiles.brainvisa.utils.subjects import select_subjects_int
 from cortical_tiles.brainvisa.utils.parallel import define_njobs
 from cortical_tiles.brainvisa.utils.foldlabel import \
@@ -167,6 +168,7 @@ def generate_foldlabels(src_dir=_SRC_DIR_DEFAULT, foldlabel_dir=_FOLDLABEL_DIR_D
 
 @exception_handler
 @stop_on_several_labelling_sets
+@stop_on_subject_prefix_collision
 def main(argv):
     """Reads argument line and generates foldlabel from graph
 

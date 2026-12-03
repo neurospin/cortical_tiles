@@ -5,9 +5,14 @@ traceback, ``__cause__`` chain included) and appends it to the skip list of
 its side; ``load_skipped`` and ``load_skip_entries`` read that list back and
 ``clear_skip_list`` empties the list of one side.
 
-An entry holds a key: ``session_key`` gives the key of one graph file,
-``subject_form`` the key without its session parts, and ``covered_by`` is the
+An entry holds a key: ``session_key`` gives the key of one graph file (in BIDS
+mode the subject and its session parts; outside BIDS mode the subject, ``_``
+and the acquisition folder right below the last t1mri folder, when there is
+one), ``subject_form`` the key without its BIDS session parts,
+``subject_candidates`` the names that may own a key, and ``covered_by`` is the
 one rule matching a key against a set of entries or of names.
+``check_subject_prefixes`` refuses subject folders that share an underscore
+prefix (``subj01`` and ``subj01_x``), which a classic key cannot tell apart.
 
 Storage: one JSON Lines file per side, ``<skip_dir>/skip_list_<side>.jsonl``,
 one ASCII-escaped JSON object per line. Writers append one line under an
@@ -19,6 +24,7 @@ import fcntl
 import json
 import os
 import re
+from collections.abc import Container, Iterable
 from dataclasses import dataclass
 
 from cortical_tiles.config.logs import set_file_logger
@@ -38,6 +44,10 @@ SKIP_SIDES = ("L", "R")
 SKIP_LIST_FILENAME = "skip_list_{side}.jsonl"
 # Named set "session parts": the suffix of a BIDS key, in key order
 SESSION_PARTS = ("ses", "acq", "run", "ana")
+# Named set "no-acquisition folders": right below the last t1mri folder, they add nothing to a classic key
+NO_ACQUISITION_FOLDERS = frozenset({"default_acquisition", "default_analysis", "folds", "registration", "segmentation"})
+CLASSIC_ACQUISITION_PARENT = "t1mri"
+KEY_SEPARATOR = "_"
 
 # ana matches only as an entity: at the start of the path, or right after / or _.
 # ses, acq and run keep their unanchored pattern, so a key without ana is unchanged.
@@ -45,6 +55,21 @@ _ENTITY_BOUNDARY = {"ana": r"(?<![^/_])"}
 _ENTITY_PATTERNS = tuple(re.compile(_ENTITY_BOUNDARY.get(part, "") + rf"{part}-[^_/]+") for part in SESSION_PARTS)
 _TRAILING_SESSION_PARTS = re.compile(rf"(_({'|'.join(SESSION_PARTS)})-[^_/]+)+$")
 _ENTRY_KEYS = frozenset(("subject", "step", "exc_type", "message"))
+
+
+class SubjectPrefixCollisionError(ValueError):
+    """Subject folders share an underscore prefix (``A`` and ``A_x``): a classic key cannot tell them apart.
+
+    names: the clashing subject folder names, sorted and distinct.
+    """
+
+    def __init__(self, names: Iterable[str]):
+        self.names = tuple(sorted(set(names)))
+        super().__init__(
+            "subject folders sharing an underscore prefix: "
+            + ", ".join(self.names)
+            + "; outside BIDS mode a key <subject>_<acquisition> cannot tell them apart: rename one"
+        )
 
 
 @dataclass(frozen=True)
@@ -57,16 +82,36 @@ class SkipEntry:
     message: str
 
 
+def _find_classic_acquisition(graph_file):
+    """Returns the folder right below the last t1mri folder of ``graph_file``; None when there is none.
+
+    Complexity: O(len(graph_file)).
+    """
+    folders = graph_file.split(os.sep)[:-1]
+    if CLASSIC_ACQUISITION_PARENT not in folders:
+        return None
+    index = len(folders) - 1 - folders[::-1].index(CLASSIC_ACQUISITION_PARENT)
+    return folders[index + 1] if index + 1 < len(folders) else None
+
+
 def session_key(subject, graph_file, bids):
     """Returns the key of one graph file of ``subject``.
 
-    It is ``subject`` outside BIDS mode; in BIDS mode, ``subject`` followed by
-    the first match of each of SESSION_PARTS in the whole path of ``graph_file``.
+    In BIDS mode, ``subject`` followed by the first match of each of SESSION_PARTS
+    in the whole path of ``graph_file``. Outside BIDS mode, ``subject``, ``_`` and
+    the folder right below the last t1mri folder of the path (``subj01_3TV0``);
+    the subject alone when that folder is missing or one of NO_ACQUISITION_FOLDERS.
+    Complexity: O(len(graph_file)).
     """
-    if not bids:
-        return subject
-    matches = (pattern.search(graph_file) for pattern in _ENTITY_PATTERNS)
-    result = "_".join([subject, *(match[0] for match in matches if match)])
+    if bids:
+        matches = (pattern.search(graph_file) for pattern in _ENTITY_PATTERNS)
+        result = KEY_SEPARATOR.join([subject, *(match[0] for match in matches if match)])
+    else:
+        acquisition = _find_classic_acquisition(graph_file)
+        if acquisition is None or acquisition in NO_ACQUISITION_FOLDERS:
+            result = subject
+        else:
+            result = subject + KEY_SEPARATOR + acquisition
     assert len(result) >= len(subject), "ScanKey.session_key post: len(result) >= len(subject)"
     return result
 
@@ -78,9 +123,72 @@ def subject_form(key):
     return result
 
 
-def covered_by(key, names):
-    """Tells if ``names`` holds ``key`` or its subject form."""
-    return key in names or subject_form(key) in names
+def _underscore_prefixes(name):
+    """Returns every non-empty proper prefix of ``name`` followed by ``_`` in ``name``, longest first.
+
+    Complexity: O(len(name)).
+    """
+    return tuple(name[:index] for index in range(len(name) - 1, 0, -1) if name[index] == KEY_SEPARATOR)
+
+
+def subject_candidates(key: str) -> tuple[str, ...]:
+    """Returns the names that may own ``key``: ``key`` first.
+
+    Then the subject form of a key with BIDS parts alone, else every underscore
+    prefix of ``key``. The order carries no choice between several candidates.
+    Complexity: O(len(key)).
+    """
+    form = subject_form(key)
+    result = (key, form) if form != key else (key, *_underscore_prefixes(key))
+    assert len(result) >= 1, "ScanKey.subject_candidates post: len(result) >= 1"
+    assert result[0] == key, "ScanKey.subject_candidates post: result[0] == key"
+    return result
+
+
+def find_subject_of(key: str, names: Container[str]) -> str | None:  # noqa: V103 - used by ScanQc
+    """Returns ``key`` when in ``names``, else the one proper candidate of ``key`` in ``names``, else None.
+
+    Raises:
+        SubjectPrefixCollisionError: two or more proper candidates of ``key`` are in ``names``
+    Complexity: O(len(key)) membership tests.
+    """
+    if key in names:
+        result = key
+    else:
+        found = [candidate for candidate in subject_candidates(key)[1:] if candidate in names]
+        if len(found) >= 2:
+            raise SubjectPrefixCollisionError(found)
+        result = found[0] if found else None
+    assert result is None or len(result) <= len(key), (
+        "ScanKey.find_subject_of post: result is None or len(result) <= len(key)"
+    )
+    return result
+
+
+def covered_by(key: str, names: Container[str]) -> bool:
+    """Tells if ``names`` holds ``key`` or a name that may own it (subject_candidates).
+
+    Complexity: O(len(key)) membership tests.
+    """
+    result = any(candidate in names for candidate in subject_candidates(key))
+    assert result == True or result == False, "ScanKey.covered_by post: result == True or result == False"
+    return result
+
+
+def check_subject_prefixes(names: Iterable[str]) -> None:  # noqa: V103 - used by the command lines listing subjects
+    """Raises SubjectPrefixCollisionError naming every name that starts with another name followed by ``_``.
+
+    Complexity: O(total length of names).
+    """
+    seen = set(names)
+    clashing = set()
+    for name in seen:
+        owners = [prefix for prefix in _underscore_prefixes(name) if prefix in seen]
+        if owners:
+            clashing.update(owners)
+            clashing.add(name)
+    if clashing:
+        raise SubjectPrefixCollisionError(clashing)
 
 
 def _check_side(side):

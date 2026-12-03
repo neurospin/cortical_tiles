@@ -20,7 +20,7 @@ from cortical_tiles.brainvisa.utils.constants import (
 from cortical_tiles.brainvisa.utils.folder import create_folder
 from cortical_tiles.brainvisa.utils.logs import setup_log
 from cortical_tiles.brainvisa.utils.skip_list import session_key
-from cortical_tiles.brainvisa.utils.subjects import get_number_subjects, is_it_a_subject, select_good_qc
+from cortical_tiles.brainvisa.utils.subjects import get_number_subjects, is_it_a_subject
 
 SRC_DIR_HELP = "Source directory where the graph data lies. Default is : " + _SRC_DIR_DEFAULT
 SIDE_HELP = "Hemisphere side. Default is : " + _SIDE_DEFAULT
@@ -149,13 +149,19 @@ class GraphStep(subject_cli.GraphStepInputs):  # noqa: V102 - used by the graph 
         cls(**arguments).compute(nb_subjects=nb_subjects)
 
     def listed_subjects(self):  # noqa: V105 - used by the graph step modules
+        """Returns the sorted subject folder names of src_dir.
+
+        Outside BIDS mode, raises SubjectPrefixCollisionError on folders sharing an underscore prefix.
+        """
         filenames = sorted(glob.glob(f"{self.src_dir}/*"))
-        return [basename(filename) for filename in filenames if is_it_a_subject(filename)]
+        result = [basename(filename) for filename in filenames if is_it_a_subject(filename)]
+        if not self.bids:
+            skip_list.check_subject_prefixes(result)
+        assert result == sorted(result), "GraphStep.listed_subjects post: result == sorted(result)"
+        return result
 
     def select_qc_subjects(self, list_subjects):  # noqa: V105 - used by the graph step modules
-        """Returns the subjects QC keeps; in BIDS mode, also keeps the QC rows for the scan keys."""
-        if not self.bids:
-            return select_good_qc(list_subjects, self.qc_path)
+        """Returns the subjects QC keeps and keeps the QC rows for the scan keys."""
         self.qc_rows = scan_qc.fetch_qc_rows(self.qc_path)
         return scan_qc.compute_kept_folders(list_subjects, self.qc_rows)
 
@@ -164,11 +170,20 @@ class GraphStep(subject_cli.GraphStepInputs):  # noqa: V102 - used by the graph 
         skip_list.record_skip(self.skip_dir, self.side, self.STEP, subject, exc)
         return str(exc)
 
+    def _is_key_skipped(self, subject, key, seen_keys):
+        """Tells if the graph of key is left out: a later graph of a key outside BIDS mode, skip-listed or QC-removed."""
+        if not self.bids:
+            if key in seen_keys:
+                return True
+            seen_keys.add(key)
+        return key in self.skipped_keys or not scan_qc.is_scan_kept(key, self.qc_rows, subject)
+
     def convert_graphs(self, subject, list_graph_file):  # noqa: V105 - used by the graph step modules
         first_failure = None
+        seen_keys = set()
         for graph_file in list_graph_file:
             key = session_key(subject, graph_file, self.bids)
-            if self.bids and (key in self.skipped_keys or not scan_qc.is_scan_kept(key, self.qc_rows)):
+            if self._is_key_skipped(subject, key, seen_keys):
                 continue
             try:
                 output_file = self.get_output_filename(subject, graph_file)
@@ -177,8 +192,6 @@ class GraphStep(subject_cli.GraphStepInputs):  # noqa: V102 - used by the graph 
             except Exception as exc:  # noqa: BLE001 - any failure of one graph is recorded and the loop goes on
                 skip_list.record_skip(self.skip_dir, self.side, self.STEP, key, exc)
                 first_failure = str(exc) if first_failure is None else first_failure
-            if not self.bids:
-                break
         return first_failure
 
     def run_subjects(self, list_subjects):  # noqa: V105 - used by the graph step modules

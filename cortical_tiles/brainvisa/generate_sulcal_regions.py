@@ -14,14 +14,15 @@ from cortical_tiles.brainvisa.utils.crop_subjects import \
 from cortical_tiles.brainvisa.utils import scan_qc
 from cortical_tiles.brainvisa.utils.folder import get_nth_parent_dir
 from cortical_tiles.brainvisa.utils.skip_list import \
-    clear_skip_list, load_skip_entries, load_skipped, session_key
-from cortical_tiles.brainvisa.utils.subjects import \
-    is_it_a_subject, select_good_qc
+    check_subject_prefixes, clear_skip_list, load_skip_entries, \
+    load_skipped, session_key
+from cortical_tiles.brainvisa.utils.subjects import is_it_a_subject
 
 from cortical_tiles.brainvisa import exception_handler, subject_cli
 from cortical_tiles.brainvisa.subject_graphs import \
     GraphSpec, check_spec_modes, load_graphs_map, prescan_labelling_sets, \
-    resolve_subject_graphs, stop_on_several_labelling_sets
+    resolve_subject_graphs, stop_on_several_labelling_sets, \
+    stop_on_subject_prefix_collision
 from cortical_tiles.config.logs import set_file_logger
 from generate_one_sulcal_region import crop_region_dir, run_with_params
 
@@ -285,9 +286,15 @@ def _check_graph_inputs(config: dict) -> None:
 
     Raises ValueError for a graphs map beside a path_to_graph, and
     SeveralLabellingSetsError naming every subject folder of graphs_dir with
-    several labelling sets in graph discovery without a label.
+    several labelling sets in graph discovery without a label. Outside BIDS
+    mode, raises SubjectPrefixCollisionError naming the subject folders of
+    graphs_dir that share an underscore prefix.
     """
     check_spec_modes(config["graphs"], config.get("path_to_graph"))
+    if not config.get("bids") and config.get("graphs_dir"):
+        check_subject_prefixes(
+            basename(path)
+            for path in _graph_subject_folders(config["graphs_dir"]))
     prescan_labelling_sets(_iter_graph_subject_folders(config),
                            _graph_spec(config))
 
@@ -409,15 +416,19 @@ def generate_sulcal_regions(regions, sides, input_types,
 def _keeps_a_session(config, side, subject, skipped, rows):
     """Tells if a graph key of subject lies outside skipped and QC rows keep it
 
-    A subject with no graph follows the QC verdict of its own folder.
+    A subject with no graph follows the QC verdict of its own folder. The
+    subject folder is passed to the QC rule: a classic acquisition key without
+    a row of its own follows the row of its folder.
     """
     graphs = resolve_subject_graphs(join(config["graphs_dir"], subject),
                                     _graph_spec(config))[side]
-    keys = {session_key(subject, graph, True) for graph in graphs}
+    bids = bool(config.get("bids"))
+    keys = {session_key(subject, graph, bids) for graph in graphs}
     if not keys:
-        result = scan_qc.is_scan_kept(subject, rows)
+        result = scan_qc.is_scan_kept(subject, rows, subject)
     else:
-        result = any(key not in skipped and scan_qc.is_scan_kept(key, rows)
+        result = any(key not in skipped
+                     and scan_qc.is_scan_kept(key, rows, subject)
                      for key in keys)
     assert isinstance(result, bool), \
         "_keeps_a_session post: isinstance(result, bool)"
@@ -427,13 +438,11 @@ def _keeps_a_session(config, side, subject, skipped, rows):
 def valid_subjects(config, side):
     """Returns the subjects of graphs_dir kept by QC and absent from the skip list of side
 
-    In BIDS mode a subject also needs one graph key outside the skip list.
+    A subject also needs one graph key outside the skip list that QC keeps.
     """
     names = [basename(path)
              for path in _graph_subject_folders(config["graphs_dir"])]
     skipped = load_skipped(config["output_dir"], side)
-    if not config.get("bids"):
-        return set(select_good_qc(names, config.get("skel_qc_path", ""))) - skipped
     rows = scan_qc.fetch_qc_rows(config.get("skel_qc_path", ""))
     kept = scan_qc.compute_kept_folders(names, rows)
     return {subject for subject in kept if subject not in skipped
@@ -494,6 +503,7 @@ def run_exit_code(entries, valid, raised_sides):
 
 @exception_handler
 @stop_on_several_labelling_sets
+@stop_on_subject_prefix_collision
 def main(argv):
     """Reads argument line and generates sulcal regions
     Args:
