@@ -10,8 +10,10 @@ so a run left with no valid subject exits 1, not 3.
 Graph steps run on empty placeholder graphs, with the conversion replaced by GraphStep.convert. Layouts and stack
 helpers of the file steps come from the test modules of those steps.
 
-The test_non_bids_* guards prove section S12 of COMP-CTFAIL-BDRABCZUK-5CEDC06BA622 leaves non-BIDS runs as they were:
-the graph-step and crop guards pass on the base 121ff75 and must still pass after the change.
+Outside BIDS mode, section S12 of COMP-CTFAIL-BDRABCZUK-5CEDC06BA622 kept one graph per subject folder under the folder
+name. The classic acquisition key of TASK-ARGDISC-BDRABCZUK-603F3B14D076 overturns that: each t1mri acquisition folder
+(here the scan folders below t1mri) is a key of its own, so the graph-step and covered_by tests outside BIDS mode now
+pin that key. The crop-stack guard still proves a non-BIDS run without the subject equals a run that never had it.
 """
 
 from pathlib import Path
@@ -76,7 +78,7 @@ class GraphStep:
         self.qc_path = ""
         self.fail_first = False
         self.failed_graphs = []
-        self.convert_calls = 0
+        self.convert_calls = 0  # noqa: V101 - read by test_unit_classic_acquisition_key
         for scan in SCANS:
             folder = self.src / SUBJECT / "t1mri" / scan / "folds"
             folder.mkdir(parents=True)
@@ -90,7 +92,7 @@ class GraphStep:
         monkeypatch.setattr(gt, "aims", fake_aims)
 
     def convert(self, graph_file, output_file):
-        self.convert_calls += 1
+        self.convert_calls += 1  # noqa: V101 - read by test_unit_classic_acquisition_key
         if self.fail_first and not self.failed_graphs:
             self.failed_graphs.append(graph_file)
             raise GraphError(f"cannot read {graph_file}")
@@ -170,17 +172,24 @@ def test_graph_step_keeps_the_sibling_of_a_skip_listed_session_key(graph_step):
     assert graph_step.written_keys() >= {KEYS[0], KEYS[2]}
 
 
-@pytest.mark.parametrize("fail_first", [False, True], ids=["success", "failure"])
-def test_non_bids_graph_step_keeps_one_output_and_the_folder_key(graph_step, fail_first):
-    """S12 guard: without bids the first graph alone is converted, under the folder name, whatever its path says."""
+def test_non_bids_graph_step_records_a_failed_acquisition_under_its_session_key(graph_step):
+    """REQ-ARGDISC-BDRABCZUK-FAEB66580FBA: outside BIDS mode the entry names the acquisition key that failed."""
     graph_step.bids = False
-    graph_step.fail_first = fail_first
+    graph_step.fail_first = True
 
     graph_step.run()
 
-    assert graph_step.convert_calls == 1
-    assert graph_step.written_keys() == (set() if fail_first else {SUBJECT})
-    assert load_skipped(graph_step.skip_dir, GRAPH_SIDE) == ({SUBJECT} if fail_first else set())
+    assert load_skipped(graph_step.skip_dir, GRAPH_SIDE) == {graph_step.failed_key()}
+
+
+def test_non_bids_graph_step_writes_the_other_acquisitions_after_a_failure(graph_step):
+    """REQ-ARGDISC-BDRABCZUK-9AC6E503F390: the failure of one acquisition does not stop the acquisitions after it."""
+    graph_step.bids = False
+    graph_step.fail_first = True
+
+    graph_step.run()
+
+    assert graph_step.written_keys() == set(KEYS) - {graph_step.failed_key()}
 
 
 def _resampled_keys(tmp_path, keys, entries):
@@ -323,13 +332,19 @@ def test_subject_keeping_one_session_stays_valid(script, step):  # noqa: F811
     assert script.run() == 3
 
 
-@pytest.mark.parametrize("key", ["sub-1", "sub-10", "a1", "sub-1_session-2"])
-def test_non_bids_key_matches_the_skip_list_exactly(key):
-    """S12 guard: a key with no session part is its own subject form, so covered_by is the plain membership test."""
+@pytest.mark.parametrize(
+    ("key", "covered"), [("sub-1", True), ("sub-10", False), ("a1", False), ("sub-1_session-2", True)]
+)
+def test_non_bids_key_covered_by_its_subject_folder_name_only(key, covered):
+    """REQ-ARGDISC-BDRABCZUK-4B14D12054C9: outside the key itself and sub-1 followed by '_', sub-1 covers nothing.
+
+    sub-1_session-2 is the classic acquisition key of acquisition folder session-2 of sub-1 (REQ 0A142FC0571C); a key
+    with no BIDS part is still its own subject form (REQ EB53BC65D72E).
+    """
     names = {SUBJECT}
 
     assert skip_list.subject_form(key) == key
-    assert skip_list.covered_by(key, names) == (key in names)
+    assert skip_list.covered_by(key, names) == covered
 
 
 def _cropped_stacks(root, subjects, entries):

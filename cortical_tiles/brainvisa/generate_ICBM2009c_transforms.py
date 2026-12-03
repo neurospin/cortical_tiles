@@ -54,7 +54,8 @@ from os.path import isdir
 
 from cortical_tiles.brainvisa import exception_handler
 from cortical_tiles.brainvisa import graph_step
-from cortical_tiles.brainvisa.subject_graphs import stop_on_several_labelling_sets
+from cortical_tiles.brainvisa.subject_graphs import stop_on_several_labelling_sets, \
+    stop_on_subject_prefix_collision
 from cortical_tiles.brainvisa.utils.subjects import \
     select_subjects_int
 from cortical_tiles.brainvisa.utils.parallel import define_njobs
@@ -62,7 +63,7 @@ from cortical_tiles.brainvisa.utils.quality_checks import \
     compare_number_aims_files_with_expected, \
     get_not_processed_subjects_transform
 from cortical_tiles.brainvisa.utils.skip_list import \
-    covered_by, load_skipped, session_key
+    load_skipped, session_key, subject_form
 from pqdm.processes import pqdm
 from cortical_tiles.config.logs import set_file_logger
 from soma import aims
@@ -128,9 +129,12 @@ class GraphGenerateTransform(graph_step.GraphStep):
         return (subject, self.convert_graphs(subject, list_graph_file))
 
     def _subject_folders(self, subject):
-        """Returns the src_dir folders of subject, sorted: its own and its session folders."""
+        """Returns the src_dir folders of subject, sorted: its own and its BIDS session folders.
+
+        The literal rule: a folder named subject, or whose subject form is subject (never a folder subject_x).
+        """
         result = [f for f in sorted(glob.glob(f"{self.src_dir}/{subject}*"))
-                  if isdir(f) and covered_by(basename(f), {subject})]
+                  if isdir(f) and (basename(f) == subject or subject_form(basename(f)) == subject)]
         assert result == sorted(result), "GraphReadingSteps._subject_folders post: result == sorted(result)"
         return result
 
@@ -199,6 +203,7 @@ def generate_ICBM2009c_transforms(src_dir=_SRC_DIR_DEFAULT, transform_dir=_TRANS
 
 @exception_handler
 @stop_on_several_labelling_sets
+@stop_on_subject_prefix_collision
 def main(argv):
     """Reads argument line and generates transform to ICBM2009c from graph
 

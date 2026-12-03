@@ -10,6 +10,10 @@ file is opened. Before the comparison the temporary root becomes <ROOT> and trac
 lines, whose text the log records already carry) leave the written files. These tests pass at REFERENCE: they are the
 guard of the refactor (new(x) == reference(x), CONTRACT 7.9a).
 
+One intended change (TASK-ARGDISC-BDRABCZUK-603F3B14D076, user answer of 2026-12-02 20:15): outside BIDS mode the QC
+file goes through scan_qc.py, so the three subjects.py QC records of REFERENCE become two scan_qc.py records (see
+QC_RECORDS), in the log records and in the log file alike; the record naming the removed subjects keeps its text.
+
 Not run: parallel mode (-a), because the reference module, loaded from text, does not pickle into worker processes.
 """
 
@@ -184,9 +188,43 @@ def _outcome(call, root, request):
     return {**_normalise(result, root), "files": _written_files(root)}
 
 
+REMOVED_BY_QC = "1 subjects have been removed because of the qc. They are the following: {'subj02'}"
+# REFERENCE QC record -> the record the current module logs in its place (None: no record).
+# REQ-ARGDISC-BDRABCZUK-77BF3EECC60E: the record naming the removed subjects stays.
+QC_RECORDS = {
+    ("subjects.py", "INFO", f"Treat quality checks from {ROOT_MARK}/qc.tsv"): (
+        "scan_qc.py",
+        "INFO",
+        f"Treat scan quality checks from {ROOT_MARK}/qc.tsv",
+    ),
+    ("subjects.py", "INFO", "Reading qc tsv file"): None,
+    ("subjects.py", "INFO", REMOVED_BY_QC): ("scan_qc.py", "INFO", REMOVED_BY_QC),
+}
+
+
+def _log_line(record):
+    """The line of the log file that carries record (name, level, message)."""
+    name, level, message = record
+    return f"{level}:{name}: {message}"
+
+
+def _with_scan_qc_records(outcome):
+    """outcome of the REFERENCE run with its QC records replaced as QC_RECORDS says, in records and log files."""
+    lines = {_log_line(old): None if new is None else _log_line(new) for old, new in QC_RECORDS.items()}
+
+    def replaced(items, table):
+        return [table.get(item, item) for item in items if table.get(item, item) is not None]
+
+    files = {
+        path: replaced(content, lines) if path.endswith(".log") else content
+        for path, content in outcome["files"].items()
+    }
+    return {**outcome, "records": replaced(outcome["records"], QC_RECORDS), "files": files}
+
+
 def assert_same_as_reference(request, step, build, call):
     """Runs call(module, root) for the REFERENCE and the current module, each on its own tree made by build(root,
-    step), and asserts both runs did the same."""
+    step), and asserts both runs did the same, up to the QC records of QC_RECORDS."""
     old = reference(step.function)
     assert old is not step.module and old.__name__.startswith("tests._reference_")
     tmp_path = request.getfixturevalue("tmp_path")
@@ -201,7 +239,7 @@ def assert_same_as_reference(request, step, build, call):
             step.patch_converter(module, patch, calls)
             outcomes[name] = _outcome(partial(call, module, root), root, request)
         outcomes[name]["converter_calls"] = _normalise(calls, root)
-    assert outcomes["current"] == outcomes["reference"]
+    assert outcomes["current"] == _with_scan_qc_records(outcomes["reference"])
 
 
 # --- synthetic trees (src = <root>/graphs, output = <root>/out) --------------------------------------------------

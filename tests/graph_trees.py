@@ -5,7 +5,7 @@ generate_skeletons) and TASK-ARGDISC-BDRABCZUK-817BCB001B96 (generate_sulcal_reg
 compute_bounding_box), which read each subject's graph through the cortical_tiles graph resolver. The trees hold
 empty .arg files with synthetic names only:
 
-* classic BrainVISA: <subject>/t1mri/BL/default_analysis/folds/3.1/<side><subject>.arg (unlabelled) and
+* classic BrainVISA: <subject>/t1mri/default_acquisition/default_analysis/folds/3.1/<side><subject>.arg (unlabelled) and
   <same folder>/<labelling set>/<side><subject>_<labelling set>.arg (labelled);
 * morphologist-cli: <folder>/<folds>/<stem>_hemi-<side>.arg (unlabelled) and
   <folds>/sul-0_auto/<stem>_sul-0_hemi-<side>_auto.arg (labelled).
@@ -22,7 +22,9 @@ import pytest
 
 SIDE = "L"
 SUBJECT = "subj01"
-CLASSIC_FOLDS = "t1mri/BL/default_analysis/folds/3.1"
+# default_acquisition keeps the classic key the subject alone (TASK-ARGDISC-BDRABCZUK-603F3B14D076): an acquisition
+# folder such as BL would add "_BL" to every output name of these trees.
+CLASSIC_FOLDS = "t1mri/default_acquisition/default_analysis/folds/3.1"
 LABEL = "default_session_auto"
 OTHER_LABEL = "long_session_auto"  # noqa: V107 - used by the consumer test files
 CLI_SUBJECT = "sub-01"

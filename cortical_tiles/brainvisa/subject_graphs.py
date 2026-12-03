@@ -15,11 +15,12 @@ from dataclasses import dataclass
 from functools import wraps
 from typing import NamedTuple
 
-from cortical_tiles.brainvisa.utils.skip_list import subject_form
+from cortical_tiles.brainvisa.utils.skip_list import SubjectPrefixCollisionError, subject_candidates
 from cortical_tiles.config.logs import set_file_logger
 
 __all__ = [
     "EXIT_SEVERAL_LABELLING_SETS",
+    "EXIT_SUBJECT_PREFIX_COLLISION",
     "GraphSelection",
     "GraphSpec",
     "SeveralLabellingSetsError",
@@ -30,6 +31,7 @@ __all__ = [
     "resolve_subject_graphs",
     "select_graphs",
     "stop_on_several_labelling_sets",
+    "stop_on_subject_prefix_collision",
 ]
 
 log = set_file_logger(__file__)
@@ -41,6 +43,7 @@ HEMI_ENTITY = re.compile(r"(?:^|_)hemi-([LR])(?:_|\.arg$)")
 DIGIT_RUNS = re.compile(r"(\d+)")
 # Process exit status of a command line stopped by several labelling sets
 EXIT_SEVERAL_LABELLING_SETS = 2
+EXIT_SUBJECT_PREFIX_COLLISION = 2
 
 
 class SeveralLabellingSetsError(ValueError):
@@ -123,22 +126,30 @@ def load_graphs_map(path):
     return graphs
 
 
-def stop_on_several_labelling_sets(main):
-    """Decorator of a command-line main: several labelling sets end it with exit status 2.
+def _stop_on(error_type, status):
+    """Returns a decorator of a command-line main: an ``error_type`` raised inside ends it with exit ``status``.
 
-    The ERROR record lists each subject folder and its labelling sets; any other
-    exception passes through unchanged.
+    The ERROR record holds the error message; any other exception passes through unchanged.
     """
 
-    @wraps(main)
-    def wrapper(*args, **kwargs):
-        try:
-            return main(*args, **kwargs)
-        except SeveralLabellingSetsError as error:
-            log.error("%s", error)
-            sys.exit(EXIT_SEVERAL_LABELLING_SETS)
+    def decorator(main):
+        @wraps(main)
+        def wrapper(*args, **kwargs):
+            try:
+                return main(*args, **kwargs)
+            except error_type as error:
+                log.error("%s", error)
+                sys.exit(status)
 
-    return wrapper
+        return wrapper
+
+    return decorator
+
+
+# Several labelling sets end a command line with exit status 2; the ERROR lists each folder and its sets.
+stop_on_several_labelling_sets = _stop_on(SeveralLabellingSetsError, EXIT_SEVERAL_LABELLING_SETS)
+# Subject folders sharing an underscore prefix end a command line with exit status 2; the ERROR names them.
+stop_on_subject_prefix_collision = _stop_on(SubjectPrefixCollisionError, EXIT_SUBJECT_PREFIX_COLLISION)
 
 
 def _side(path):
@@ -259,8 +270,8 @@ def prescan_labelling_sets(subject_dirs, spec):
 
 
 def _keys_of_folder(graphs, folder):
-    """Returns, sorted, the graphs map keys of folder: the folder name or a scan key of that subject."""
-    return sorted(key for key in graphs if key == folder or subject_form(key) == folder)
+    """Returns, sorted, the graphs map keys of folder: the folder name or a scan key that folder may own."""
+    return sorted(key for key in graphs if folder in subject_candidates(key))
 
 
 def _resolve_listed(subject_dir, graphs):
