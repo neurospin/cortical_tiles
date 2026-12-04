@@ -37,27 +37,38 @@ __all__ = [
 log = set_file_logger(__file__)
 
 SIDES = ("L", "R")
-LABELLED_SUFFIXES = ("_auto", "_manual")
+# A labelled .arg file sits in a folder whose name has a label suffix: the text after its last underscore
+LABEL_SUFFIX_SEPARATOR = "_"
 GRAPH_EXTENSION = ".arg"
 HEMI_ENTITY = re.compile(r"(?:^|_)hemi-([LR])(?:_|\.arg$)")
 DIGIT_RUNS = re.compile(r"(\d+)")
 # Process exit status of a command line stopped by several labelling sets
 EXIT_SEVERAL_LABELLING_SETS = 2
 EXIT_SUBJECT_PREFIX_COLLISION = 2
+_CHOOSE_SET_HINT = (
+    "name one with --graph_label: its label suffix, or its full folder name when two folder names share that "
+    "suffix; or pass a graphs map with the pipeline --graphs option"
+)
 
 
 class SeveralLabellingSetsError(ValueError):
-    """Graph discovery without a label met subject folders holding several labelling sets.
+    """Graph discovery met subject folders holding several labelling sets it cannot choose among.
 
     sets_by_folder: folder path -> sorted labelling set names, folders in the order given.
+    label: None when no graph label was given (several labelling sets), else the label suffix the sets share.
     """
 
-    def __init__(self, sets_by_folder):
+    def __init__(self, sets_by_folder, label=None):
         self.sets_by_folder = {folder: tuple(sets) for folder, sets in sets_by_folder.items()}
-        found = "; ".join(
-            f"{folder}: several labelling sets {list(sets)}" for folder, sets in self.sets_by_folder.items()
-        )
-        super().__init__(f"{found}; name one with a graph label (--graph_label)")
+        self.label = label
+        if label is None:
+            found = (f"{folder}: several labelling sets {list(sets)}" for folder, sets in self.sets_by_folder.items())
+        else:
+            found = (
+                f"{folder}: label suffix {label} shared by labelling sets {list(sets)}"
+                for folder, sets in self.sets_by_folder.items()
+            )
+        super().__init__(f"{'; '.join(found)}; {_CHOOSE_SET_HINT}")
 
 
 @dataclass(frozen=True)
@@ -161,10 +172,47 @@ def _side(path):
     return name[0] if name[:1] in SIDES else None
 
 
+def _label_suffix(name):
+    """Returns the label suffix of a folder name: the text after its last underscore, else None."""
+    _head, separator, suffix = name.rpartition(LABEL_SUFFIX_SEPARATOR)
+    return suffix if separator and suffix else None
+
+
 def _labelling_set(path):
-    """Returns the folder of a .arg file when its name marks it labelled, else None."""
+    """Returns the folder name of a .arg file when that name has a label suffix (labelled), else None."""
     folder = os.path.basename(os.path.dirname(path))
-    return folder if folder.endswith(LABELLED_SUFFIXES) else None
+    return folder if _label_suffix(folder) is not None else None
+
+
+def _is_folder_name(label):
+    """True when a graph label names a full folder name (it holds an underscore), False for a label suffix."""
+    return LABEL_SUFFIX_SEPARATOR in label
+
+
+def _clashing_sets(sets, label):
+    """Returns the labelling sets graph discovery cannot choose among for label, else [].
+
+    No label: every set when there are two or more. A label suffix: the sets of that suffix when two or more.
+    A full folder name: none.
+    """
+    if label is None:
+        return list(sets) if len(sets) >= 2 else []
+    if _is_folder_name(label):
+        return []
+    sharing = [labelling for labelling in sets if _label_suffix(labelling) == label]
+    return sharing if len(sharing) >= 2 else []
+
+
+def _chosen_set(sets, label):
+    """Returns the labelling set graph discovery reads for label, or None (unlabelled fallback).
+
+    No label: the only set. A full folder name: itself. A label suffix: the one set of that suffix.
+    """
+    if label is None:
+        return next(iter(sets), None)
+    if _is_folder_name(label):
+        return label
+    return next((labelling for labelling in sets if _label_suffix(labelling) == label), None)
 
 
 def _natural_key(path):
@@ -199,8 +247,8 @@ def _select_side(side, entries, chosen):
 def select_graphs(subject_dir, arg_paths, label):
     """Chooses the .arg file of each side among arg_paths (no I/O, no logging).
 
-    Returns a GraphSelection. Raises SeveralLabellingSetsError (a ValueError)
-    when label is None and the candidates hold two or more labelling sets.
+    Returns a GraphSelection. Raises SeveralLabellingSetsError (a ValueError) when label is None and the
+    candidates hold two or more labelling sets, or when two or more sets share the label suffix label.
     """
     entries = {side: [] for side in SIDES}
     for path in arg_paths:
@@ -208,9 +256,10 @@ def select_graphs(subject_dir, arg_paths, label):
         if side is not None:
             entries[side].append((path, _labelling_set(path)))
     sets = labelling_sets(arg_paths)
-    if label is None and len(sets) >= 2:
-        raise SeveralLabellingSetsError({subject_dir: sets})
-    chosen = label if label is not None else next(iter(sets), None)
+    clash = _clashing_sets(sets, label)
+    if clash:
+        raise SeveralLabellingSetsError({subject_dir: clash}, label=label)
+    chosen = _chosen_set(sets, label)
     graphs, left_out, unlabelled_sides = {}, [], []
     for side in SIDES:
         graphs[side], dropped, unlabelled = _select_side(side, entries[side], chosen)
@@ -252,21 +301,23 @@ def _discovery_candidates(root, path_filter):
 
 
 def prescan_labelling_sets(subject_dirs, spec):
-    """Raises SeveralLabellingSetsError naming every folder of subject_dirs with several sets.
+    """Raises SeveralLabellingSetsError naming every folder of subject_dirs with sets it cannot choose among.
 
-    Graph discovery without a label only: a graphs map, a path_to_graph or a
-    label makes it a no-op. Every folder is walked before the error is raised.
+    Graph discovery without a label or with a label suffix only: a graphs map, a path_to_graph or a full
+    folder name makes it a no-op. Every folder is walked before the error is raised.
     """
-    if spec.graphs is not None or spec.path_to_graph is not None or spec.label is not None:
+    if spec.graphs is not None or spec.path_to_graph is not None:
+        return
+    if spec.label is not None and _is_folder_name(spec.label):
         return
     collected = {}
     for folder in subject_dirs:
         root = os.fspath(folder)
-        sets = labelling_sets(_discovery_candidates(root, spec.path_filter))
-        if len(sets) >= 2:
-            collected[root] = sets
+        clash = _clashing_sets(labelling_sets(_discovery_candidates(root, spec.path_filter)), spec.label)
+        if clash:
+            collected[root] = clash
     if collected:
-        raise SeveralLabellingSetsError(collected)
+        raise SeveralLabellingSetsError(collected, label=spec.label)
 
 
 def _keys_of_folder(graphs, folder):
@@ -302,7 +353,8 @@ def resolve_subject_graphs(subject_dir, spec):
 
     Mode order: the graphs map, else the legacy path_to_graph glob, else graph
     discovery below subject_dir. Raises ValueError for a graphs map beside a
-    path_to_graph, or for several labelling sets found without a label.
+    path_to_graph, for several labelling sets found without a label, or for
+    several labelling sets sharing the label suffix given.
     """
     check_spec_modes(spec.graphs, spec.path_to_graph)
     if spec.graphs is not None:
