@@ -10,7 +10,10 @@ and a SENIOR-like multi-acquisition one (3TV2, 3TV10).
 * REQ-ARGDISC-BDRABCZUK-957FFCD9F8C5 - a path_to_graph keeps today's glob <subject>/<path_to_graph>/<side>*.arg.
 * REQ-ARGDISC-BDRABCZUK-CDAFC60D5AC7 - graph discovery returns the labelled .arg file at any depth.
 * REQ-ARGDISC-BDRABCZUK-8EA395AFE4E2 - the side comes from the hemi- entity, else from the first letter.
-* REQ-ARGDISC-BDRABCZUK-000BFB310C79 - a .arg file in a folder ending with _auto or _manual is labelled.
+* REQ-ARGDISC-BDRABCZUK-7D7900ABCBE2 (supersedes 000BFB310C79) - a .arg file is labelled when its folder name has
+  text after the last underscore (TASK-ARGDISC-BDRABCZUK-29E6AF60F467).
+* REQ-ARGDISC-BDRABCZUK-BA489876D7AE - a graph label holding no underscore selects the folder name of that label suffix.
+* REQ-ARGDISC-BDRABCZUK-9D2D007FD14C - a label suffix shared by two folder names raises a ValueError naming both.
 * REQ-ARGDISC-BDRABCZUK-F25183B74458 - without a labelled .arg file, the unlabelled one is returned.
 * REQ-ARGDISC-BDRABCZUK-2F54654004F5 - a WARNING names the subject folder per side resolved to an unlabelled file.
 * REQ-ARGDISC-BDRABCZUK-D2C5FD392292 - two or more labelling sets without a label raise a ValueError listing them.
@@ -191,7 +194,7 @@ def test_discovery_reads_side_from_first_letter(tmp_path):
     assert result == {"L": [labelled["L"]], "R": [labelled["R"]]}
 
 
-# --- REQ-ARGDISC-BDRABCZUK-000BFB310C79: labelled by folder suffix -------------------------------------------
+# --- REQ-ARGDISC-BDRABCZUK-7D7900ABCBE2 (was 000BFB310C79): labelled by folder label suffix -------------------
 
 
 def test_discovery_treats_manual_folder_graph_as_labelled(subject_dir):
@@ -253,6 +256,61 @@ def test_discovery_returns_graph_of_named_labelling_set(subject_dir):
     result = _as_str(resolve_subject_graphs(str(subject_dir), GraphSpec(label="deepcnn_auto")))
 
     assert result == {"L": [deepcnn["L"]], "R": [deepcnn["R"]]}
+
+
+# --- Label suffix (TASK-ARGDISC-BDRABCZUK-29E6AF60F467; user decisions 2026-12-02 12:02 and 2026-12-03 12:10) ----
+# The label suffix of a labelled .arg file is the text after the last underscore of the name of its folder, as the
+# pipeline's compute_folder_label: default_session_v2 -> v2, default_session_auto -> auto.
+
+
+def test_discovery_treats_any_label_suffix_folder_graph_as_labelled(subject_dir):
+    """REQ-ARGDISC-BDRABCZUK-7D7900ABCBE2: a graph in folder default_session_v2 is labelled: it wins over the unlabelled one."""
+    _unlabelled(subject_dir)
+    labelled = _labelled(subject_dir, "default_session_v2")
+
+    result = _as_str(resolve_subject_graphs(str(subject_dir), GraphSpec()))
+
+    assert result == {"L": [labelled["L"]], "R": [labelled["R"]]}
+
+
+def _suffix_tree(subject_dir):
+    """Unlabelled graphs and folders base2018_manual and default_session_auto; returns the default_session_auto graphs."""
+    _unlabelled(subject_dir)
+    _labelled(subject_dir, "base2018_manual")
+    return _labelled(subject_dir, "default_session_auto")
+
+
+def _senior_tree(subject_dir):
+    """Folder default_session_auto in acquisitions 3TV2 and 3TV10: one folder name; returns the 3TV2 graphs (natural order)."""
+    for acquisition in ("3TV10", "3TV2"):
+        folds = f"t1mri/{acquisition}/default_analysis/folds/3.1"
+        _unlabelled(subject_dir, folds=folds)
+        _labelled(subject_dir, "default_session_auto", folds=folds)
+    return {side: _senior_graph(subject_dir, "3TV2", side) for side in ("L", "R")}
+
+
+@pytest.mark.parametrize("tree", [_suffix_tree, _senior_tree], ids=["two_label_suffixes", "two_acquisitions"])
+def test_discovery_returns_graph_of_label_suffix(subject_dir, tree):
+    """REQ-ARGDISC-BDRABCZUK-BA489876D7AE: the label auto selects the folder named default_session_auto."""
+    expected = tree(subject_dir)
+
+    result = _as_str(resolve_subject_graphs(str(subject_dir), GraphSpec(label="auto")))
+
+    assert result == {"L": [expected["L"]], "R": [expected["R"]]}
+
+
+def test_discovery_refuses_label_suffix_shared_by_two_folder_names(subject_dir):
+    """REQ-ARGDISC-BDRABCZUK-9D2D007FD14C: folders default_session_auto and other_session_auto, label auto: a ValueError
+    naming both folders, no silent pick."""
+    _unlabelled(subject_dir)
+    _labelled(subject_dir, "default_session_auto")
+    _labelled(subject_dir, "other_session_auto")
+
+    with pytest.raises(ValueError) as error:
+        resolve_subject_graphs(str(subject_dir), GraphSpec(label="auto"))
+
+    assert "default_session_auto" in str(error.value)
+    assert "other_session_auto" in str(error.value)
 
 
 # --- REQ-ARGDISC-BDRABCZUK-8A31C044EAF4, REQ-ARGDISC-BDRABCZUK-A6C34B4EF807: several acquisitions -----------

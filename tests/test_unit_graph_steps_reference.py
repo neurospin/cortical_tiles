@@ -14,6 +14,10 @@ One intended change (TASK-ARGDISC-BDRABCZUK-603F3B14D076, user answer of 2026-12
 file goes through scan_qc.py, so the three subjects.py QC records of REFERENCE become two scan_qc.py records (see
 QC_RECORDS), in the log records and in the log file alike; the record naming the removed subjects keeps its text.
 
+A second intended change (TASK-ARGDISC-BDRABCZUK-29E6AF60F467, REQ-ARGDISC-BDRABCZUK-76F4158F4CE2): the --graph_label
+help text describes the label suffix and the full folder name, so the REFERENCE subject_cli gets the current
+_GRAPH_LABEL_HELP (CURRENT_TEXTS) before the reference steps load; every other help line is still compared.
+
 Not run: parallel mode (-a), because the reference module, loaded from text, does not pickle into worker processes.
 """
 
@@ -30,6 +34,7 @@ import pytest
 
 import cortical_tiles.brainvisa
 from cortical_tiles.brainvisa import generate_foldlabels, generate_ICBM2009c_transforms, generate_skeletons
+from cortical_tiles.brainvisa import subject_cli as current_subject_cli
 from cortical_tiles.brainvisa.utils.skip_list import record_skip
 from tests.graph_trees import (
     BRAINVISA_DIR,
@@ -49,6 +54,8 @@ ROOT_MARK = "<ROOT>"
 BAD_SUBJECT = "subjbad"  # the recorder raises for the graph of this subject
 OTHER_SUBJECT = "subj02"
 _LOADED = {}  # reference modules by stem, loaded once per process
+# subject_cli texts the REFERENCE module takes from the current one: the intended help change of the module docstring
+CURRENT_TEXTS = ("_GRAPH_LABEL_HELP",)
 
 
 # --- the reference -----------------------------------------------------------------------------------------------
@@ -81,6 +88,8 @@ def reference(stem):
     """The step module <stem> at REFERENCE, importing subject_cli at REFERENCE too."""
     if "subject_cli" not in _LOADED:
         _LOADED["subject_cli"] = _execute("subject_cli")
+        for text in CURRENT_TEXTS:
+            setattr(_LOADED["subject_cli"], text, getattr(current_subject_cli, text))
     if stem not in _LOADED:
         with pytest.MonkeyPatch.context() as patch:
             patch.setitem(sys.modules, "cortical_tiles.brainvisa.subject_cli", _LOADED["subject_cli"])

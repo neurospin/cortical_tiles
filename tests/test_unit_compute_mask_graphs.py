@@ -7,6 +7,10 @@ The command line passes no path_to_graph without -p (REQ-ARGDISC-BDRABCZUK-01BAF
 names graph discovery as the default (REQ-ARGDISC-BDRABCZUK-EACFCA042A13); user answer Q10, 2026-11-25.
 ``increment_one_mask`` is replaced, on the imported module, by a recorder of the graph file it gets,
 so the .arg files are empty placeholders in tmp_path trees, never opened (tests/graph_trees.py).
+
+Label suffix (TASK-ARGDISC-BDRABCZUK-29E6AF60F467, user decisions 2026-12-02 12:02 and 2026-12-03 12:10): a graph
+label holding no underscore names the folder whose name ends with "_" and that label (REQ-ARGDISC-BDRABCZUK-BA489876D7AE);
+the --graph_label help describes the label suffix and the full folder name (REQ-ARGDISC-BDRABCZUK-76F4158F4CE2).
 """
 
 import pytest
@@ -79,3 +83,33 @@ def test_mask_graph_label_option_selects_labelling_set(read_graphs, tmp_path):
     cm.main([*argv, "--graph_label", OTHER_LABEL])
 
     assert read_graphs == [graphs[OTHER_LABEL]]
+
+
+def test_mask_graph_label_suffix_selects_labelling_set(read_graphs, tmp_path):
+    """REQ-ARGDISC-BDRABCZUK-BA489876D7AE: folders base2018_manual and LABEL; --graph_label auto adds the LABEL graph."""
+    graphs = classic_subject(tmp_path / "src", labels=("base2018_manual", LABEL))
+    argv = ["-s", str(tmp_path / "src"), "-o", str(tmp_path / "masks"), "-u", SULCUS, "-i", SIDE]
+
+    cm.main([*argv, "--graph_label", "auto"])
+
+    assert read_graphs == [graphs[LABEL]]
+
+
+def _graph_label_help(capsys, monkeypatch):
+    """The compute_mask help text from the --graph_label entry on, whitespace collapsed."""
+    monkeypatch.setenv("COLUMNS", "1000")  # argparse breaks long words at the terminal width
+    capsys.readouterr()
+    try:
+        cm.main(["--help"])
+    except SystemExit:
+        pass  # argparse ends --help with SystemExit unless the command line catches it, as option_help allows
+    text = " ".join(capsys.readouterr().out.split())
+    return text[text.index("--graph_label") :]
+
+
+def test_mask_graph_label_help_names_label_suffix_and_full_folder_name(capsys, monkeypatch):
+    """REQ-ARGDISC-BDRABCZUK-76F4158F4CE2: the help names the text after the last underscore and the full folder name."""
+    help_text = _graph_label_help(capsys, monkeypatch)
+
+    assert "after the last underscore" in help_text
+    assert "full folder name" in help_text

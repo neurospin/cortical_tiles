@@ -11,16 +11,27 @@ lines tell this case from the graphs-map-beside-path_to_graph ValueError.
 Synthetic tmp_path trees of empty .arg files (tests/graph_trees.py). The readers are replaced, on the
 imported modules, by recorders, so no .arg file is opened. The subject folder with one labelling set
 sorts first: a run without a pre-scan would read it before meeting the other one.
+
+Label suffix shared by two folder names (TASK-ARGDISC-BDRABCZUK-29E6AF60F467, user decision 2026-12-03 12:10):
+LABEL and OTHER_LABEL both end with the label suffix auto. Without a graph label, or with the graph label auto, every
+command line offering --graph_label exits with status 2 naming both folders before processing any .arg file
+(REQ-ARGDISC-BDRABCZUK-68DE7194D516); its error message tells the user to pass the full folder name with --graph_label
+or a graphs map with the pipeline --graphs option (REQ-ARGDISC-BDRABCZUK-06A770C574FC). No silent pick.
 """
 
 import json
 import logging
+import types
+from pathlib import Path
 
 import numpy as np
 import pytest
 
 from cortical_tiles.brainvisa import compute_bounding_box as cbb
 from cortical_tiles.brainvisa import compute_mask as cm
+from cortical_tiles.brainvisa import generate_foldlabels as gf
+from cortical_tiles.brainvisa import generate_ICBM2009c_transforms as gt
+from cortical_tiles.brainvisa import generate_skeletons as gs
 from cortical_tiles.brainvisa import subject_graphs
 from tests.graph_trees import (
     LABEL,
@@ -157,3 +168,121 @@ def test_compute_bounding_box_exits_2_before_writing_general_info(box_reads, tmp
     assert _stop_code(cbb.main, argv, caplog) == 2
     json_files = sorted((tmp_path / "bbox").rglob("*.json"))
     assert [json.loads(path.read_text()) for path in json_files] in ([], [{}])
+
+
+# --- Label suffix shared by two folder names (TASK-ARGDISC-BDRABCZUK-29E6AF60F467) ------------------------------
+
+SHARED_SUFFIX = "auto"  # the label suffix of both LABEL and OTHER_LABEL
+
+
+def _converting(module, writer):
+    """Harness of a graph step whose writer converts one .arg file: the writer becomes a recorder."""
+
+    def harness(monkeypatch, tmp_path):
+        processed = []
+
+        def convert(graph_file, output_file, *_rest):
+            processed.append(graph_file)
+            Path(output_file).write_text("")
+
+        monkeypatch.setattr(module, writer, convert)
+        return module.main, ["-s", str(tmp_path / "src"), "-o", str(tmp_path / "out"), "-i", SIDE], processed
+
+    return harness
+
+
+def _transforms(monkeypatch, tmp_path):
+    """generate_ICBM2009c_transforms harness: its aims becomes a recorder of the graph files read."""
+    processed = []
+
+    def read(path):
+        processed.append(path)
+        return path
+
+    graph_manip = types.SimpleNamespace(getICBM2009cTemplateTransform=lambda graph: graph)
+    fake = types.SimpleNamespace(read=read, write=lambda _t, path: Path(path).write_text(""), GraphManip=graph_manip)
+    monkeypatch.setattr(gt, "aims", fake)
+    return gt.main, ["-s", str(tmp_path / "src"), "-o", str(tmp_path / "out"), "-i", SIDE], processed
+
+
+def _masks(monkeypatch, tmp_path):
+    """compute_mask harness: increment_one_mask becomes a recorder."""
+    processed = record_graph_files(monkeypatch, cm, "increment_one_mask", lambda _graph, mask, *_rest: mask)
+    return cm.main, ["-s", str(tmp_path / "src"), "-o", str(tmp_path / "out"), "-u", SULCUS, "-i", SIDE], processed
+
+
+def _boxes(monkeypatch, tmp_path):
+    """compute_bounding_box harness: get_one_bounding_box becomes a recorder returning a unit box."""
+    unit_box = (np.array([0.0, 0.0, 0.0]), np.array([1.0, 1.0, 1.0]))
+    processed = record_graph_files(monkeypatch, cbb, "get_one_bounding_box", lambda *_arguments: unit_box)
+    argv = ["-s", str(tmp_path / "src"), "-o", str(tmp_path / "out"), "-u", SULCUS, "-i", SIDE, "-n", "2"]
+    return cbb.main, argv, processed
+
+
+def _regions(monkeypatch, tmp_path):
+    """generate_sulcal_regions harness: run_with_params becomes a recorder of the region names."""
+    module = import_generate_sulcal_regions(monkeypatch)
+    processed = []
+    monkeypatch.setattr(module, "run_with_params", lambda cfg: processed.append(cfg["region_name"]))
+    dataset = tmp_path / "dataset"
+    dataset.mkdir()
+    config = {
+        "graphs_dir": str(tmp_path / "src"),
+        "output_dir": str(tmp_path / "out"),
+        "path_to_graph": None,
+        "path_to_skeleton_with_hull": "hull",
+        "skel_qc_path": "",
+    }
+    (dataset / "pipeline_loop_2mm.json").write_text(json.dumps(config))
+    argv = ["-d", str(dataset), "--path_sk_with_hull", "H", "-i", SIDE, "-r", "S.Or.", "-y", "skeleton"]
+    return module.main, argv, processed
+
+
+# Every command line offering a --graph_label option: (monkeypatch, tmp_path) -> (main, argv, processed graph list)
+COMMAND_LINES = {
+    "generate_sulcal_regions": _regions,
+    "compute_mask": _masks,
+    "compute_bounding_box": _boxes,
+    "generate_skeletons": _converting(gs, "generate_skeleton_from_graph_file"),
+    "generate_foldlabels": _converting(gf, "generate_foldlabel_from_graph_file"),
+    "generate_ICBM2009c_transforms": _transforms,
+}
+
+
+def _label_argv(label):
+    return [] if label is None else ["--graph_label", label]
+
+
+@pytest.mark.parametrize("label", [None, SHARED_SUFFIX], ids=["no_label", "label_suffix"])
+@pytest.mark.parametrize("name", sorted(COMMAND_LINES))
+def test_command_lines_exit_2_on_label_suffix_shared_by_two_folder_names(
+    name, label, monkeypatch, tmp_path, caplog, capsys
+):
+    """REQ-ARGDISC-BDRABCZUK-68DE7194D516: subj02 holds LABEL and OTHER_LABEL (suffix auto): exit 2 naming both
+    folders, no .arg file processed."""
+    main, argv, processed = COMMAND_LINES[name](monkeypatch, tmp_path)
+    _tree(tmp_path / "src")
+
+    assert _stop_code(main, [*argv, *_label_argv(label)], caplog) == 2
+    assert processed == []
+    errors = _error_text(caplog, capsys)
+    assert LABEL in errors and OTHER_LABEL in errors
+
+
+@pytest.mark.parametrize("label", [None, SHARED_SUFFIX], ids=["no_label", "label_suffix"])
+@pytest.mark.parametrize("name", sorted(COMMAND_LINES))
+def test_label_suffix_clash_message_names_full_folder_name_and_graphs_map(
+    name, label, monkeypatch, tmp_path, caplog, capsys
+):
+    """REQ-ARGDISC-BDRABCZUK-06A770C574FC: the stop message tells the user to pass the full folder name with
+    --graph_label or a graphs map with the pipeline --graphs option."""
+    main, argv, _processed = COMMAND_LINES[name](monkeypatch, tmp_path)
+    _tree(tmp_path / "src")
+
+    with caplog.at_level(logging.INFO), pytest.raises(SystemExit):
+        main([*argv, *_label_argv(label)])
+
+    errors = _error_text(caplog, capsys)
+    assert "full folder name" in errors
+    assert "--graph_label" in errors
+    assert "--graphs" in errors  # "--graph_label" does not contain it

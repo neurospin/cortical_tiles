@@ -49,8 +49,10 @@ _STEP_PATH_TO_GRAPH_HELP = (
     "<subject folder>/<path_to_graph>/<side>*.arg. Default: graph discovery below each subject folder."
 )
 _GRAPH_LABEL_HELP = (
-    "Labelling set to read during graph discovery: the name of the folder holding the labelled graphs (for example "
-    "default_session_auto, sul-0_auto). Needed when a subject holds several labelling sets."
+    "Labelling set to read during graph discovery: its label suffix, the text after the last underscore of the name "
+    "of the folder holding the labelled graphs (for example auto for default_session_auto or sul-0_auto), or the full "
+    "folder name (for example default_session_auto) when two folder names share that suffix. Needed when a subject "
+    "holds several labelling sets."
 )
 
 
