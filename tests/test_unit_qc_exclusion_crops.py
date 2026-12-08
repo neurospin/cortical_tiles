@@ -7,10 +7,17 @@ turns a run into exit code 3. A subject QC keeps that an earlier run left with o
 cannot be in both stacks: it leaves them and is recorded. In BIDS mode a key of the QC file is a folder name (sub-1) and a
 crop key a file name (sub-1_ses-1): a key passes QC by itself or by its form without trailing session parts.
 
+A scan that the QC file names neither by its key nor by its subject folder is no longer removed from a stack when that
+stack (the input_type and side of the pass) already lists it in its subject CSV or holds a cropped file of it
+(TASK-CTFAIL-BDRABCZUK-4DB478AF739C, user decisions 2026-12-08): it keeps its rows, and is cropped again when its
+cropped file is gone; a run on a second subjects folder into the same crops keeps the first run's scans. Another side or
+another stack holding the scan does not count.
+
 Layout and stack helpers come from test_unit_generate_crops, the run_with_params harness from
 test_unit_generate_one_sulcal_region. Each crop pass runs in the order generate_sulcal_regions uses.
 """
 
+import inspect
 import tempfile
 from pathlib import Path
 
@@ -18,12 +25,13 @@ import numpy as np
 import pytest
 from cortical_tiles.brainvisa import generate_crops as gc
 from cortical_tiles.brainvisa import generate_one_sulcal_region as gosr
-from cortical_tiles.brainvisa.utils import skip_list
+from cortical_tiles.brainvisa.utils import crop_subjects, save_data, skip_list
 from hypothesis import Phase, assume, given, settings
 from hypothesis import strategies as st
 
 from tests.test_unit_generate_crops import (
     KIND_DIRS,
+    NPY_BASENAMES,
     SEEDS,
     SIDE,
     _skip,
@@ -233,9 +241,12 @@ SUBJECT_CASES = st.tuples(
 )
 def test_property_stacks_agree_without_removed_subjects(cases, earlier_run):
     """INV-1070E8BBFD45: over generated QC files and files on disk, the skeleton and foldlabel stacks of a side list
-    the subjects that QC keeps and that hold both volumes, with or without crops left by an earlier run."""
+    the subjects that QC keeps and that hold both volumes, with or without crops left by an earlier run.
+    REQ-CTFAIL-BDRABCZUK-9BA12D348D42: a subject the QC file does not name stays when the earlier run cropped it."""
     two_sided_kept = sorted(
-        s for s, (qc, skeleton, foldlabel) in cases.items() if qc == QC_KEPT and skeleton and foldlabel
+        s
+        for s, (qc, skeleton, foldlabel) in cases.items()
+        if (qc == QC_KEPT or (qc == QC_UNMENTIONED and earlier_run)) and skeleton and foldlabel
     )
     assume(two_sided_kept)
     with tempfile.TemporaryDirectory() as tmp:
@@ -327,11 +338,18 @@ ALL_FILES_KEPT = (QC_KEPT, True, True, True, True)
 
 
 def _subjects_of_both_stacks(cases):
-    """Subjects QC keeps that hold both resampled files, or no resampled file and both cropped files."""
+    """Subjects QC keeps or does not name that hold both resampled files, or no resampled file and both cropped files.
+
+    The first run lists each subject in both stacks, so a subject the QC file does not name keeps its rows
+    (REQ-CTFAIL-BDRABCZUK-9BA12D348D42) and is cropped again where its cropped file is gone
+    (REQ-CTFAIL-BDRABCZUK-2F57BA6EEB7D).
+    """
     return sorted(
         subject
         for subject, (qc, skeleton, foldlabel, skeleton_crop, foldlabel_crop) in cases.items()
-        if qc == QC_KEPT and skeleton == foldlabel and (skeleton or (skeleton_crop and foldlabel_crop))
+        if qc in (QC_KEPT, QC_UNMENTIONED)
+        and skeleton == foldlabel
+        and (skeleton or (skeleton_crop and foldlabel_crop))
     )
 
 
@@ -385,3 +403,198 @@ def test_bids_key_passes_qc_by_its_subject_form(tmp_path, monkeypatch):
     _crop_with_qc(tmp_path, out, "skeleton", qc_path=qc_path)
 
     assert sorted(_stacked_subjects(tmp_path, "skeleton")) == sorted(KEPT_BIDS_KEYS)
+
+
+# --- TASK-CTFAIL-BDRABCZUK-4DB478AF739C: a scan the QC file does not name keeps its crops ----------------------------
+
+SAMPLE_FOLDERS = {**CROP_FOLDERS, "distmap": "distmaps"}
+
+
+def _passes_of(input_type):
+    """The crop passes a run makes up to input_type, in run order."""
+    return (*EARLIER_PASSES.get(input_type, ()), input_type)
+
+
+def _run_passes(tmp_path, out, input_type, qc_path):
+    for kind in _passes_of(input_type):
+        _crop_with_qc(tmp_path, out, kind, qc_path=qc_path)
+
+
+def _sample(root, kind, subject):
+    return Path(root) / "crops" / f"{SIDE}{SAMPLE_FOLDERS[kind]}" / f"{subject}_cropped_{kind}.nii.gz"
+
+
+def _remove_sample(root, kind, subject):
+    """Deletes a cropped file and its .minf, as the pipeline does for a partly cropped scan."""
+    path = _sample(root, kind, subject)
+    for name in (path, Path(f"{path}.minf")):
+        name.unlink(missing_ok=True)
+
+
+def _two_scan_layout(tmp_path, input_type):
+    return _subject_set_layout(tmp_path, **{kind: ("a1", "b2") for kind in _kinds_of(input_type)})
+
+
+def _stacks(tmp_path, kinds):
+    return {kind: _stacked_subjects(tmp_path, kind) for kind in kinds}
+
+
+@pytest.mark.parametrize("qc", [QC_KEPT, None], ids=["qc_1_row", "no_qc_file"])
+def test_listed_scan_without_cropped_file_is_cropped_again(tmp_path, qc):
+    """REQ-CTFAIL-BDRABCZUK-D86346AC338C: the stack lists b2, whose cropped file is gone and whose resampled file is
+    left; b2 is cropped again and listed once. Holds before the change too: this test pins it."""
+    out = _two_scan_layout(tmp_path, "skeleton")
+    _crop_with_qc(tmp_path, out, "skeleton")
+    _remove_sample(tmp_path, "skeleton", "b2")
+    qc_path = "" if qc is None else _qc_file(tmp_path, {"a1": QC_KEPT, "b2": qc})
+
+    _crop_with_qc(tmp_path, out, "skeleton", qc_path=qc_path)
+
+    assert _sample(tmp_path, "skeleton", "b2").is_file()
+    assert _stacked_subjects(tmp_path, "skeleton") == ["a1", "b2"]
+
+
+@pytest.mark.parametrize("input_type", INPUT_TYPES)
+def test_scan_missing_from_qc_file_keeps_its_rows_on_a_second_run(tmp_path, input_type):
+    """REQ-CTFAIL-BDRABCZUK-9BA12D348D42, reproduction of DEF-CTFAIL-BDRABCZUK-A52F2A126757: the first run crops a1;
+    the second run, whose QC file names only its new scan b2, keeps a1 in each stack it writes and adds b2."""
+    out = _two_scan_layout(tmp_path, input_type)
+    _run_passes(tmp_path, out, input_type, _qc_file(tmp_path, {"a1": QC_KEPT}))
+
+    _run_passes(tmp_path, out, input_type, _qc_file(tmp_path, {"b2": QC_KEPT}))
+
+    kinds = _passes_of(input_type)
+    assert _stacks(tmp_path, kinds) == {kind: ["a1", "b2"] for kind in kinds}
+
+
+@pytest.mark.parametrize("input_type", INPUT_TYPES)
+def test_unlisted_cropped_file_of_scan_missing_from_qc_file_is_stacked(tmp_path, input_type):
+    """REQ-CTFAIL-BDRABCZUK-9BA12D348D42: a1 holds cropped files that no stack lists (a run stopped before stacking);
+    a run whose QC file names only b2 lists a1 beside b2."""
+    out = _two_scan_layout(tmp_path, input_type)
+    _run_passes(tmp_path, out, input_type, _qc_file(tmp_path, {"a1": QC_KEPT}))
+    kinds = _passes_of(input_type)
+    for kind in kinds:
+        for suffix in (".npy", "_subject.csv"):
+            (tmp_path / "crops" / f"{SIDE}{NPY_BASENAMES[kind]}{suffix}").unlink()
+
+    _run_passes(tmp_path, out, input_type, _qc_file(tmp_path, {"b2": QC_KEPT}))
+
+    assert _stacks(tmp_path, kinds) == {kind: ["a1", "b2"] for kind in kinds}
+
+
+@pytest.mark.parametrize("input_type", INPUT_TYPES)
+def test_listed_scan_missing_from_qc_file_is_cropped_again(tmp_path, input_type):
+    """REQ-CTFAIL-BDRABCZUK-2F57BA6EEB7D, REQ-CTFAIL-BDRABCZUK-D86346AC338C: the stacks list b2, whose cropped files
+    the pipeline deleted (a partly cropped scan); a run whose QC file names only a1 crops b2 again and lists it once."""
+    out = _two_scan_layout(tmp_path, input_type)
+    _run_passes(tmp_path, out, input_type, _qc_file(tmp_path, {"a1": QC_KEPT, "b2": QC_KEPT}))
+    kinds = _passes_of(input_type)
+    for kind in kinds:
+        _remove_sample(tmp_path, kind, "b2")
+
+    _run_passes(tmp_path, out, input_type, _qc_file(tmp_path, {"a1": QC_KEPT}))
+
+    assert {kind: _sample(tmp_path, kind, "b2").is_file() for kind in kinds} == dict.fromkeys(kinds, True)
+    assert _stacks(tmp_path, kinds) == {kind: ["a1", "b2"] for kind in kinds}
+
+
+def _hold_on_opposite_side(tmp_path, kind, held_by):
+    """Makes the opposite-side stack of kind hold a1 and b2 by its subject CSV, or b2 by a cropped file only."""
+    crops = tmp_path / "crops"
+    if held_by == "subject_csv":
+        crops.mkdir(exist_ok=True)
+        np.save(crops / f"{OPPOSITE_SIDE}{NPY_BASENAMES[kind]}.npy", np.zeros((2, 3)))
+        (crops / f"{OPPOSITE_SIDE}{NPY_BASENAMES[kind]}_subject.csv").write_text("Subject\na1\nb2\n")
+    else:
+        folder = crops / f"{OPPOSITE_SIDE}{SAMPLE_FOLDERS[kind]}"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / f"b2_cropped_{kind}.nii.gz").write_bytes(b"opposite side")
+
+
+def _opposite_side_files(tmp_path):
+    """{path under crops: bytes} of each file whose top-level crops entry belongs to the opposite side."""
+    crops = tmp_path / "crops"
+    return {
+        str(p.relative_to(crops)): p.read_bytes()
+        for p in sorted(crops.rglob("*"))
+        if p.is_file() and p.relative_to(crops).parts[0].startswith(OPPOSITE_SIDE)
+    }
+
+
+@pytest.mark.parametrize("held_by", ["subject_csv", "cropped_file"])
+@pytest.mark.parametrize("input_type", INPUT_TYPES)
+def test_scan_missing_from_qc_file_held_only_by_the_opposite_side_is_left_out(tmp_path, input_type, held_by):
+    """REQ-CTFAIL-BDRABCZUK-9BA12D348D42, REQ-CTFAIL-BDRABCZUK-2F57BA6EEB7D (per stack, user decision 2026-12-08):
+    the L stack of each pass holds b2, which has resampled files on R but no R cropped file and no R CSV row; the QC
+    file names only a1. The R passes leave b2 out (no R cropped file, no R row) and the L files stay as they were."""
+    out = _two_scan_layout(tmp_path, input_type)
+    kinds = _passes_of(input_type)
+    for kind in kinds:
+        _hold_on_opposite_side(tmp_path, kind, held_by)
+    before = _opposite_side_files(tmp_path)
+
+    _run_passes(tmp_path, out, input_type, _qc_file(tmp_path, {"a1": QC_KEPT}))
+
+    assert {kind: _sample(tmp_path, kind, "b2").exists() for kind in kinds} == dict.fromkeys(kinds, False)
+    assert _stacks(tmp_path, kinds) == {kind: ["a1"] for kind in kinds}
+    assert _opposite_side_files(tmp_path) == before
+
+
+def test_scan_missing_from_qc_file_held_only_by_the_skeleton_stack_is_left_out_of_the_foldlabel_stack(tmp_path):
+    """REQ-CTFAIL-BDRABCZUK-9BA12D348D42, REQ-CTFAIL-BDRABCZUK-2F57BA6EEB7D, REQ-CTFAIL-BDRABCZUK-D86346AC338C (per
+    stack, user decision 2026-12-08): the R skeleton stack lists b2 and holds its cropped file; the R foldlabel stack
+    neither lists b2 nor holds its cropped file, though its resampled foldlabel file is left. A run whose QC file names
+    only a1 does not crop b2 for foldlabel and leaves it out of the foldlabel stack."""
+    out = _two_scan_layout(tmp_path, "foldlabel")
+    _run_passes(tmp_path, out, "foldlabel", _qc_file(tmp_path, {"a1": QC_KEPT, "b2": QC_KEPT}))
+    _remove_sample(tmp_path, "foldlabel", "b2")
+    crop_subjects.restrict_stack(str(tmp_path / "crops"), f"{SIDE}{NPY_BASENAMES['foldlabel']}", {"b2"})
+
+    _run_passes(tmp_path, out, "foldlabel", _qc_file(tmp_path, {"a1": QC_KEPT}))
+
+    assert not _sample(tmp_path, "foldlabel", "b2").exists()
+    assert _stacked_subjects(tmp_path, "foldlabel") == ["a1"]
+
+
+def test_exclude_empty_crops_drops_the_given_subjects(tmp_path):
+    """REQ-CTFAIL-BDRABCZUK-A97A907379E9: b2 leaves each stack, its cropped files and sub_id.npy; a1 stays. Holds
+    before the change too: this test pins it for the pipeline, which drops qc 0 scans with it."""
+    out = _subject_set_layout(tmp_path, **{kind: ("a1", "b2") for kind in INPUT_TYPES})
+    for kind in INPUT_TYPES:
+        _crop_with_qc(tmp_path, out, kind)
+    crop_dir = tmp_path / "crops"
+
+    crop_subjects.exclude_empty_crops([str(crop_dir)], {"b2"}, [SIDE])
+
+    assert _stacks(tmp_path, INPUT_TYPES) == {kind: ["a1"] for kind in INPUT_TYPES}
+    left = [
+        p
+        for kind in INPUT_TYPES
+        for p in (_sample(tmp_path, kind, "b2"), Path(f"{_sample(tmp_path, kind, 'b2')}.minf"))
+    ]
+    assert [p.name for p in left if p.exists()] == []
+    assert all(_sample(tmp_path, kind, "a1").is_file() for kind in INPUT_TYPES)
+    assert np.load(crop_dir / "sub_id.npy").tolist() == ["a1"]
+
+
+def test_exclude_empty_crops_keeps_its_signature():
+    """REQ-CTFAIL-BDRABCZUK-A97A907379E9: the pipeline calls exclude_empty_crops(crop_dirs, subjects, sides)."""
+    assert list(inspect.signature(crop_subjects.exclude_empty_crops).parameters) == ["crop_dirs", "subjects", "sides"]
+
+
+def test_save_to_numpy_rewrites_the_subject_csv_one_row_per_cropped_file(tmp_path):
+    """REQ-CTFAIL-BDRABCZUK-529B52075A59: stale rows (a1 twice, z9 without a file) give way to one row per cropped
+    file, so a scan cropped again is never listed twice. Holds before the change too: this test pins it."""
+    out = _subject_set_layout(tmp_path, skeleton=("a1", "b2"))
+    _crop_with_qc(tmp_path, out, "skeleton")
+    crop_dir = tmp_path / "crops"
+    (crop_dir / f"{SIDE}skeleton_subject.csv").write_text("Subject\na1\na1\nz9\n")
+    np.save(crop_dir / f"{SIDE}skeleton.npy", np.zeros((3, 1)))
+
+    save_data.save_to_numpy(
+        cropped_dir=str(crop_dir / f"{SIDE}crops"), tgt_dir=str(crop_dir), file_basename=f"{SIDE}skeleton"
+    )
+
+    assert _stacked_subjects(tmp_path, "skeleton") == ["a1", "b2"]
+    assert np.load(crop_dir / "sub_id.npy").tolist() == ["a1", "b2"]

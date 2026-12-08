@@ -16,7 +16,8 @@ out of the stacks and cropped files of each region and side of the run.
 A subject QC removes stays in memory, with no skip-list entry:
 ``crop_subject_keys`` and ``cropped_subjects`` list the keys a step can meet,
 ``qc_removed_subjects`` keeps those its own row keeps, or with no own row,
-the row of its ``subject_form``. A subject QC keeps with one stale crop and no
+the row of its ``subject_form``, else kept when the stack of the pass holds
+it (``fetch_held_subjects``). A subject QC keeps with one stale crop and no
 resampled file is found by ``stale_crop_subjects`` and skip-listed by
 ``record_stale_crop_subjects``.
 """
@@ -148,14 +149,40 @@ def record_one_sided_subjects(src_dir, side, skip_dir, step, excluded):
     return one_sided
 
 
-def qc_removed_subjects(qc_path, keys):
+def qc_removed_subjects(qc_path, keys, held=frozenset()):
     """Returns the keys QC removes
 
     QC keeps a key its own row keeps, or with no own row, the row of its
-    subject_form. An empty qc_path keeps every key.
+    subject_form; a key with no row for either is kept when it is in held.
+    An empty qc_path keeps every key.
+    Complexity: O(number of QC rows + total length of keys).
     """
     rows = fetch_qc_rows(qc_path)
-    return {key for key in keys if not is_scan_kept(key, rows)}
+    result = {key for key in keys
+              if not is_scan_kept(key, rows, held=key in held)}
+    assert len(result) <= len(keys), (
+        "CropSubjects.qc_removed_subjects post: len(result) <= len(keys)")
+    return result
+
+
+def fetch_held_subjects(crop_dir, side, input_type):  # noqa: V103 - used by generate_crops
+    """Returns the subject keys the stack of input_type and side already holds
+
+    The keys the subject CSV of that stack lists, and the keys its cropped
+    files name. Other sides and stacks do not count. Reads only.
+    Raises ValueError when input_type is not the kind of a run stack.
+    Complexity: O(number of CSV rows + number of cropped files).
+    """
+    stacks = {kind: stack for stack, _, kind in _RUN_STACKS}
+    if input_type not in stacks:
+        raise ValueError(
+            f"input_type: shall be one of {sorted(stacks)}, not {input_type!r}")
+    stack = stacks[input_type]
+    held = cropped_subjects(crop_dir, side, input_type)
+    csv_file = join(crop_dir, f"{side}{stack}_subject.csv")
+    if os.path.isfile(csv_file):
+        held |= set(pd.read_csv(csv_file, dtype=str)["Subject"])
+    return held
 
 
 def cropped_subjects(crop_dir, side, kind):
