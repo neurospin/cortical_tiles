@@ -63,9 +63,9 @@ from cortical_tiles.brainvisa import exception_handler
 from cortical_tiles.brainvisa.utils.save_data import save_to_numpy
 from cortical_tiles.brainvisa.utils.crop_subjects import \
     check_stack_has_subjects, collect_failed_subjects, crop_subject_keys, \
-    exclude_empty_rows, qc_removed_subjects, quality_checks, \
-    record_one_sided_subjects, record_stale_crop_subjects, restrict_stack, \
-    stale_crop_subjects
+    exclude_empty_rows, fetch_held_subjects, qc_removed_subjects, \
+    quality_checks, record_one_sided_subjects, record_stale_crop_subjects, \
+    restrict_stack, stale_crop_subjects
 from cortical_tiles.brainvisa.utils.skip_list import \
     covered_by, load_skipped, record_skip
 from cortical_tiles.brainvisa.utils.bbox import compute_max_box
@@ -842,7 +842,8 @@ def generate_crops(
         keys = crop_subject_keys(src_dir, crop_dir, side, input_type,
                                  _EARLIER_STACKS.get(input_type, ()))
         excluded |= {key for key in keys if covered_by(key, skipped)}
-        excluded |= qc_removed_subjects(qc_path, keys)
+        excluded |= qc_removed_subjects(
+            qc_path, keys, fetch_held_subjects(crop_dir, side, input_type))
     if input_type == "foldlabel" and nb_subjects:
         excluded |= record_one_sided_subjects(src_dir, side, skip_dir,
                                               _STEP, excluded)

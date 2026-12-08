@@ -5,7 +5,8 @@ The QC file holds rows whose participant_id is a subject folder name
 the ids it keeps, the ids it removes and the ids holding both a qc 0 and a
 qc != 0 row; ``is_scan_kept`` tells if one scan key is kept: its own row
 decides both ways (a classic acquisition key with both rows is removed), else
-the row of its subject folder, else it is removed; ``compute_kept_folders``
+the row of its subject folder, else it is removed unless held (a scan the
+crops folder already holds); ``compute_kept_folders``
 keeps the subject folders that hold a scan the rule may keep.
 
 A scan the rule removes is not a failure: callers write no skip-list entry
@@ -61,26 +62,29 @@ def fetch_qc_rows(qc_path: str) -> QcRows | None:  # noqa: V103 - used by the QC
     return result
 
 
-def _owner_verdict(key: str, rows: QcRows, subject: str | None) -> bool:
+def _owner_verdict(key: str, rows: QcRows, subject: str | None, held: bool) -> bool:
     """Returns the verdict of the row that owns a key without a row of its own.
 
-    A classic key goes to its subject folder (a subject-alone key: removed);
+    A classic key goes to its subject folder (a subject-alone key: no owner);
     any other key to its one proper candidate with a row (find_subject_of).
+    With no owner, held decides.
     """
     if subject is not None and subject_form(key) == key:
         owner = subject if subject != key else None
     else:
         owner = find_subject_of(key, rows.passing | rows.failing)
-    return owner is not None and owner in rows.passing
+    if owner is None:
+        return held
+    return owner in rows.passing
 
 
-def is_scan_kept(key: str, rows: QcRows | None, subject: str | None = None) -> bool:  # noqa: V103 - used by the QC steps
+def is_scan_kept(key: str, rows: QcRows | None, subject: str | None = None, held: bool = False) -> bool:  # noqa: V103 - used by the QC steps
     """Tells if the QC rows keep the scan key; ``subject`` is the subject folder of the scan, when known.
 
     No rows keeps every key; the own row of key decides both ways, and a classic
     acquisition key with a qc 0 and a qc != 0 row is removed; with no own row,
     the row of the subject folder (else of the one name owning key) decides; no
-    row for either removes it.
+    row for either removes it, unless held.
     Raises SubjectPrefixCollisionError when, without ``subject``, two names with a row may own key.
     Complexity: O(len(key)) per key.
     """
@@ -92,7 +96,7 @@ def is_scan_kept(key: str, rows: QcRows | None, subject: str | None = None) -> b
     elif key in rows.passing:
         result = True
     else:
-        result = _owner_verdict(key, rows, subject)
+        result = _owner_verdict(key, rows, subject, held)
     assert result == True or result == False, "ScanQc.is_scan_kept post: result == True or result == False"
     return result
 
