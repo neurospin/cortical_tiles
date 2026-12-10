@@ -102,10 +102,10 @@ class GraphConvert2FoldLabel(graph_step.GraphStep):
 
     def __init__(self, src_dir, foldlabel_dir,
                  side, junction, parallel,
-                 path_to_graph, bids, qc_path, skip_dir=None, graph_label=None, graphs=None):
+                 path_to_graph, bids, qc_path, skip_dir=None, graph_label=None, graphs=None, njobs=None):
         self.junction = junction
         super().__init__(src_dir, foldlabel_dir, side, parallel, path_to_graph, bids, qc_path, skip_dir,
-                         graph_label, graphs)
+                         graph_label, graphs, njobs)
 
     def get_foldlabel_filename(self, subject, graph_file):
         """Build foldlabel file name"""
@@ -118,7 +118,7 @@ class GraphConvert2FoldLabel(graph_step.GraphStep):
         generate_foldlabel_from_graph_file(graph_file, output_file, self.junction)
 
     def map_parallel(self, one_subject, list_subjects):  # noqa: V105 - used through graph_step.GraphStep
-        return p_map(one_subject, list_subjects, num_cpus=define_njobs())
+        return p_map(one_subject, list_subjects, num_cpus=define_njobs(self.njobs))
 
     def generate_one_foldlabel(self, subject: str):  # noqa: V105 - used through graph_step.GraphStep
         """Generates and writes foldlabel for one subject."""
@@ -161,7 +161,7 @@ class GraphConvert2FoldLabel(graph_step.GraphStep):
 def generate_foldlabels(src_dir=_SRC_DIR_DEFAULT, foldlabel_dir=_FOLDLABEL_DIR_DEFAULT, path_to_graph=None,
                         side=_SIDE_DEFAULT, junction=_JUNCTION_DEFAULT, bids=False, parallel=False,
                         nb_subjects=_ALL_SUBJECTS, qc_path=_QC_PATH_DEFAULT, skip_dir=None, graph_label=None,
-                        graphs=None):
+                        graphs=None, njobs=None):
     """Generates foldlabels from graphs"""
     GraphConvert2FoldLabel.run(locals())
 

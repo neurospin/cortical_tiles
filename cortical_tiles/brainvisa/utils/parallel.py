@@ -37,7 +37,17 @@
 The aim of this script is to put together useful classes and functions
 for parallel computing
 """
+import argparse
+
 from joblib import cpu_count
+
+NJOBS_HELP = ("Number of CPU cores allowed to use. Default is your maximum number of cores - 2 "
+              "or up to 22 if you have enough cores.")
+
+
+def add_njobs_option(parser: argparse.ArgumentParser) -> None:  # noqa: V103 - used by the step command lines
+    """Adds the --njobs option (long form only, type int, default None) to the parser."""
+    parser.add_argument("--njobs", type=int, default=None, help=NJOBS_HELP)
 
 
 def define_njobs(nb_jobs=None):
@@ -45,6 +55,9 @@ def define_njobs(nb_jobs=None):
     """
     nb_cpus = cpu_count()
     if nb_jobs:
-        return nb_jobs
+        result = nb_jobs
     else:
-        return max(1, min(nb_cpus - 2, 22))
+        result = max(1, min(nb_cpus - 2, 22))
+    assert result == nb_jobs if nb_jobs else 1 <= result <= 22, \
+        "ParallelSteps.define_njobs post: result == nb_jobs if nb_jobs else 1 <= result <= 22"
+    return result

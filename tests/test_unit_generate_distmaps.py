@@ -118,7 +118,7 @@ def captured_main(tmp_path, monkeypatch):
 
 def test_main_maps_arguments_to_generate_distmaps(tmp_path, captured_main):
     """REQ-CTILESTEST-165: main(argv) calls generate_distmaps once; dirs absolute, side/parallel kept, nb int."""
-    gd.main(["-s", "skel", "-o", "dm", "-i", "L", "-a", "-n", "4"])
+    gd.main(["-s", "skel", "-o", "dm", "-i", "L", "-a", "-n", "4", "--njobs", "5"])
     assert captured_main == [
         dict(
             src_dir=str(tmp_path / "skel"),
@@ -127,6 +127,7 @@ def test_main_maps_arguments_to_generate_distmaps(tmp_path, captured_main):
             parallel=True,
             resampled_skel=False,
             number_subjects=4,
+            njobs=5,  # REQ-NJOBS-BDRABCZUK-F4C0F1D3810E (user decision 2026-12-10)
         )
     ]
 

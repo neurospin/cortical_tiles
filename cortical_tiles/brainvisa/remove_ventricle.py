@@ -55,7 +55,7 @@ from cortical_tiles.brainvisa.utils.subjects import get_number_subjects
 from cortical_tiles.brainvisa.utils.subjects import is_it_a_subject
 from cortical_tiles.brainvisa.utils.subjects import select_subjects_int
 from cortical_tiles.brainvisa.utils.logs import setup_log
-from cortical_tiles.brainvisa.utils.parallel import define_njobs
+from cortical_tiles.brainvisa.utils.parallel import add_njobs_option, define_njobs
 from cortical_tiles.brainvisa.utils.skip_list import \
     SubjectPrefixCollisionError, check_subject_prefixes, session_key, \
     subject_candidates
@@ -257,6 +257,7 @@ def parse_args(argv):
              'If no option is provided then logging.INFO is selected. '
              'If one option -v (or -vv) or more is provided '
              'then logging.DEBUG is selected.')
+    add_njobs_option(parser)
 
     args = parser.parse_args(argv)
     dico_suffix = {"R": "right", "L": "left", "F": "full"}
@@ -321,11 +322,12 @@ class RemoveVentricleFromVolume:
     def __init__(self, src_dir, output_dir,
                  morpho_dir, path_to_graph, labelling_session,
                  src_filename, output_filename,
-                 side, bids, parallel, transform_dir=None):
+                 side, bids, parallel, transform_dir=None, njobs=None):
 
         self.side = side
         self.bids = bids
         self.parallel = parallel
+        self.njobs = njobs
         self.morpho_dir = morpho_dir
         self.path_to_graph = path_to_graph
         self.labelling_session = labelling_session
@@ -543,7 +545,7 @@ class RemoveVentricleFromVolume:
                 "PARALLEL MODE: subjects are computed in parallel.")
             p_map(self.remove_ventricle_from_one_subject,
                   list_subjects,
-                  num_cpus=define_njobs())
+                  num_cpus=define_njobs(self.njobs))
         else:
             log.info(
                 "SERIAL MODE: subjects are scanned serially, "
@@ -576,7 +578,8 @@ def remove_ventricle(src_dir=_SRC_DIR_DEFAULT,
                      bids=False,
                      parallel=False,
                      number_subjects=_ALL_SUBJECTS,
-                     transform_dir=None):
+                     transform_dir=None,
+                     njobs=None):
     """Remove ventricle from a volume
     through the automatic labelled graph by Morphologist"""
 
@@ -592,7 +595,8 @@ def remove_ventricle(src_dir=_SRC_DIR_DEFAULT,
         side=side,
         bids=bids,
         parallel=parallel,
-        transform_dir=transform_dir)
+        transform_dir=transform_dir,
+        njobs=njobs)
     removal.compute(number_subjects=number_subjects)
 
 
@@ -618,7 +622,8 @@ def main(argv):
         side=params["side"],
         bids=params["bids"],
         parallel=params['parallel'],
-        number_subjects=params['nb_subjects'])
+        number_subjects=params['nb_subjects'],
+        njobs=params['njobs'])
 
 
 if __name__ == '__main__':

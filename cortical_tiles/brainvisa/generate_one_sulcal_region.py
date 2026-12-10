@@ -50,6 +50,7 @@ from argparse import Namespace
 from cortical_tiles.brainvisa import exception_handler
 from cortical_tiles.config.logs import set_file_logger, set_root_logger_level
 from cortical_tiles.brainvisa.utils.logs import setup_log
+from cortical_tiles.brainvisa.utils.parallel import add_njobs_option
 
 from cortical_tiles.brainvisa.utils.sulcus import complete_sulci_name
 from cortical_tiles.brainvisa.utils.folder import get_nth_parent_dir
@@ -228,10 +229,7 @@ def parse_args(argv: list) -> dict:
         'If no option is provided then logging.INFO is selected. '
         'If one option -v (or -vv) or more is provided '
         'then logging.DEBUG is selected.')
-    parser.add_argument(
-        "--njobs", help="Number of CPU cores allowed to use. Default is your maximum number of cores - 2 or up to 22 if you have enough cores.",
-        type=int
-    )
+    add_njobs_option(parser)
 
     args = parser.parse_args(argv)
 
@@ -470,7 +468,8 @@ def run_with_params(params: dict):
                 'side': params['side'],
                 'parallel': params['parallel'],
                 'resampled_skel': params['resampled_skel'],
-                'nb_subjects': params['nb_subjects']}
+                'nb_subjects': params['nb_subjects'],
+                'njobs': params['njobs']}
 
             setup_log(
                 Namespace(**{'verbose': log.level,
@@ -508,7 +507,8 @@ def run_with_params(params: dict):
                 'parallel': params['parallel'],
                 'nb_subjects': params['nb_subjects'],
                 'qc_path': params['skel_qc_path'],
-                'skip_dir': params['output_dir']}
+                'skip_dir': params['output_dir'],
+                'njobs': params['njobs']}
 
             _run_graph_step(generate_foldlabels, args_generate_foldlabels, 'foldlabel_dir', 'pipeline_generate_foldlabels.py', full_side, step_graphs)
             log.info('Raw foldlabels generated')
@@ -541,7 +541,8 @@ def run_with_params(params: dict):
                 'parallel': params['parallel'],
                 'nb_subjects': params['nb_subjects'],
                 'qc_path': params['skel_qc_path'],
-                'skip_dir': params['output_dir']}
+                'skip_dir': params['output_dir'],
+                'njobs': params['njobs']}
 
             _run_graph_step(generate_ICBM2009c_transforms, args_generate_transforms, 'transform_dir', 'pipeline_generate_ICBM2009c_transforms.py', full_side,
                             step_graphs)
@@ -591,7 +592,8 @@ def run_with_params(params: dict):
                                    'src_filename': src_filename,
                                    'output_filename': output_filename,
                                    'skel_seed': params.get('skel_seed', DEFAULT_SKEL_SEED),
-                                   'skip_dir': params['output_dir']}
+                                   'skip_dir': params['output_dir'],
+                                   'njobs': params['njobs']}
 
             setup_log(
                 Namespace(**{'verbose': log.level,
@@ -630,7 +632,8 @@ def run_with_params(params: dict):
                                      'side': params['side'],
                                      'nb_subjects': params['nb_subjects'],
                                      'parallel': params['parallel'],
-                                     'skip_dir': params['output_dir']}
+                                     'skip_dir': params['output_dir'],
+                                     'njobs': params['njobs']}
 
                 setup_log(Namespace(**{'verbose': log.level,
                                     **args_masked_files}),

@@ -72,7 +72,7 @@ from cortical_tiles.brainvisa.utils.bbox import compute_max_box
 from cortical_tiles.brainvisa.utils.folder import create_folder
 from cortical_tiles.brainvisa.utils.logs import LogJson
 from cortical_tiles.brainvisa.utils.logs import setup_log
-from cortical_tiles.brainvisa.utils.parallel import define_njobs
+from cortical_tiles.brainvisa.utils.parallel import add_njobs_option, define_njobs
 from cortical_tiles.brainvisa.utils.mask import compute_centered_mask
 from cortical_tiles.brainvisa.utils.mask import compute_simple_mask
 from cortical_tiles.brainvisa.utils.mask import compute_intersection_mask
@@ -97,7 +97,7 @@ from cortical_tiles.brainvisa.utils.constants import \
     _COMBINE_TYPE_DEFAULT, _INPUT_TYPE_DEFAULT, \
     _SULCUS_DEFAULT, _NO_MASK_DEFAULT, \
     _DILATION_DEFAULT, _THRESHOLD_DEFAULT, \
-    _NB_JOBS_DEFAULT, _QC_PATH_DEFAULT
+    _QC_PATH_DEFAULT
 
 # Defines logger
 log = set_file_logger(__file__)
@@ -183,7 +183,7 @@ class CropGenerator:
                  combine_type=_COMBINE_TYPE_DEFAULT,
                  parallel=False,
                  no_mask=_NO_MASK_DEFAULT,
-                 njobs=_NB_JOBS_DEFAULT,
+                 njobs=None,
                  excluded_subjects=frozenset(),
                  skip_dir=None):
         """Inits with list of directories and list of sulci
@@ -375,7 +375,7 @@ class CropGenerator:
                     results = p_map(
                         self.crop_one_subject,
                         list_subjects,
-                        num_cpus=define_njobs())
+                        num_cpus=define_njobs(self.njobs))
                 else:
                     log.info(
                         "SERIAL MODE: subjects are scanned serially")
@@ -501,7 +501,7 @@ class SkeletonCropGenerator(CropGenerator):
                  no_mask=_NO_MASK_DEFAULT,
                  threshold=_THRESHOLD_DEFAULT,
                  dilation=_DILATION_DEFAULT,
-                 njobs=_NB_JOBS_DEFAULT,
+                 njobs=None,
                  excluded_subjects=frozenset(),
                  skip_dir=None):
         """Inits with list of directories and list of sulci
@@ -525,7 +525,7 @@ class SkeletonCropGenerator(CropGenerator):
             list_sulci=list_sulci, side=side,
             cropping_type=cropping_type, combine_type=combine_type,
             parallel=parallel, no_mask=no_mask,
-            threshold=threshold, dilation=dilation,
+            threshold=threshold, dilation=dilation, njobs=njobs,
             excluded_subjects=excluded_subjects, skip_dir=skip_dir)
 
         # Directory where to store cropped skeleton files
@@ -572,7 +572,7 @@ class FoldLabelCropGenerator(CropGenerator):
                  no_mask=_NO_MASK_DEFAULT,
                  threshold=_THRESHOLD_DEFAULT,
                  dilation=_DILATION_DEFAULT,
-                 njobs=_NB_JOBS_DEFAULT,
+                 njobs=None,
                  excluded_subjects=frozenset(),
                  skip_dir=None):
         """Inits with list of directories and list of sulci
@@ -597,7 +597,7 @@ class FoldLabelCropGenerator(CropGenerator):
             list_sulci=list_sulci, side=side,
             cropping_type=cropping_type, combine_type=combine_type,
             parallel=parallel, no_mask=no_mask,
-            threshold=threshold, dilation=dilation,
+            threshold=threshold, dilation=dilation, njobs=njobs,
             excluded_subjects=excluded_subjects, skip_dir=skip_dir)
 
         # Directory where to store cropped skeleton files
@@ -644,7 +644,7 @@ class DistMapCropGenerator(CropGenerator):
                  no_mask=_NO_MASK_DEFAULT,
                  threshold=_THRESHOLD_DEFAULT,
                  dilation=_DILATION_DEFAULT,
-                 njobs=_NB_JOBS_DEFAULT,
+                 njobs=None,
                  excluded_subjects=frozenset(),
                  skip_dir=None):
         """Inits with list of directories and list of sulci
@@ -777,6 +777,7 @@ def parse_args(argv):
              'If no option is provided then logging.INFO is selected. '
              'If one option -v (or -vv) or more is provided '
              'then logging.DEBUG is selected.')
+    add_njobs_option(parser)
 
     params = {}
 
@@ -823,7 +824,7 @@ def generate_crops(
         no_mask=True,
         threshold=_THRESHOLD_DEFAULT,
         dilation=_DILATION_DEFAULT,
-        njobs=_NB_JOBS_DEFAULT,
+        njobs=None,
         skip_dir=None,
         qc_path=_QC_PATH_DEFAULT
 

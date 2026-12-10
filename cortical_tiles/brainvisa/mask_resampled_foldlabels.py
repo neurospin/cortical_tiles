@@ -65,7 +65,7 @@ import warnings
 from soma import aims
 
 from cortical_tiles.brainvisa import exception_handler
-from cortical_tiles.brainvisa.utils.parallel import define_njobs
+from cortical_tiles.brainvisa.utils.parallel import add_njobs_option, define_njobs
 
 from cortical_tiles.brainvisa.utils.subjects import get_number_subjects
 from cortical_tiles.brainvisa.utils.subjects import select_subjects_int
@@ -110,7 +110,7 @@ class FoldLabelMasker:
     """
 
     def __init__(self, src_dir, skeleton_dir, masked_dir,
-                 side, parallel, skip_dir=None
+                 side, parallel, skip_dir=None, njobs=None
                  ):
         """Inits with list of directories
 
@@ -122,9 +122,11 @@ class FoldLabelMasker:
             parallel: does parallel computation if True
             skip_dir: directory of the per-side skip lists; masked_dir
                 when None
+            njobs: number of parallel workers (default: define_njobs())
         """
         self.side = side
         self.parallel = parallel
+        self.njobs = njobs
         self.skip_dir = masked_dir if skip_dir is None else skip_dir
 
         # Names of files in function of dictionary: keys = 'subject' and 'side'
@@ -272,7 +274,7 @@ class FoldLabelMasker:
                     results = p_map(
                         self.mask_one_subject,
                         list_subjects,
-                        num_cpus=define_njobs())
+                        num_cpus=define_njobs(self.njobs))
                 else:
                     log.info(
                         "SERIAL MODE: subjects are scanned serially")
@@ -354,6 +356,7 @@ def parse_args(argv):
         'If no option is provided then logging.INFO is selected. '
         'If one option -v (or -vv) or more is provided '
         'then logging.DEBUG is selected.')
+    add_njobs_option(parser)
 
     params = {}
 
@@ -379,7 +382,8 @@ def mask_foldlabel_files(
         side=_SIDE_DEFAULT,
         parallel=False,
         nb_subjects=_ALL_SUBJECTS,
-        skip_dir=None):
+        skip_dir=None,
+        njobs=None):
 
     masker = FoldLabelMasker(
         src_dir=src_dir,
@@ -387,7 +391,8 @@ def mask_foldlabel_files(
         masked_dir=masked_dir,
         side=side,
         parallel=parallel,
-        skip_dir=skip_dir
+        skip_dir=skip_dir,
+        njobs=njobs
     )
 
     masker.compute(nb_subjects=nb_subjects)
@@ -412,7 +417,8 @@ def main(argv):
         side=params['side'],
         nb_subjects=params['nb_subjects'],
         parallel=params['parallel'],
-        skip_dir=params['skip_dir']
+        skip_dir=params['skip_dir'],
+        njobs=params['njobs']
     )
 
 

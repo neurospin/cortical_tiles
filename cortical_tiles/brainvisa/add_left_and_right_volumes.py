@@ -51,7 +51,7 @@ from cortical_tiles.brainvisa.utils.folder import create_folder
 from cortical_tiles.brainvisa.utils.subjects import get_number_subjects
 from cortical_tiles.brainvisa.utils.subjects import select_subjects
 from cortical_tiles.brainvisa.utils.logs import setup_log
-from cortical_tiles.brainvisa.utils.parallel import define_njobs
+from cortical_tiles.brainvisa.utils.parallel import add_njobs_option, define_njobs
 from cortical_tiles.brainvisa.utils.quality_checks import \
     compare_number_aims_files_with_expected
 from cortical_tiles.config.logs import set_file_logger
@@ -107,6 +107,7 @@ def parse_args(argv):
              'If no option is provided then logging.INFO is selected. '
              'If one option -v (or -vv) or more is provided '
              'then logging.DEBUG is selected.')
+    add_njobs_option(parser)
 
     args = parser.parse_args(argv)
     setup_log(args,
@@ -135,9 +136,10 @@ class AddLeftandRightVolumes:
 
     def __init__(self, src_dir, 
                  src_filename, output_filename,
-                 parallel):
+                 parallel, njobs=None):
 
         self.parallel = parallel
+        self.njobs = njobs
         self.src_dir = src_dir
         self.output_dir = join(self.src_dir, "F")
         create_folder(abspath(self.output_dir))
@@ -228,7 +230,7 @@ class AddLeftandRightVolumes:
                 "PARALLEL MODE: subjects are computed in parallel.")
             p_map(self.add_left_and_right_volumes_from_one_subject,
                   list_subjects,
-                  num_cpus=define_njobs())
+                  num_cpus=define_njobs(self.njobs))
         else:
             log.info(
                 "SERIAL MODE: subjects are scanned serially, "
@@ -244,7 +246,8 @@ def add_left_and_right_volumes(src_dir=_SRC_DIR_DEFAULT,
                      src_filename=_SRC_FILENAME_DEFAULT,
                      output_filename=_OUTPUT_FILENAME_DEFAULT,
                      parallel=False,
-                     number_subjects="all"):
+                     number_subjects="all",
+                     njobs=None):
     """ Add left and right volumes"""
 
     # Initialization
@@ -252,7 +255,8 @@ def add_left_and_right_volumes(src_dir=_SRC_DIR_DEFAULT,
         src_dir=src_dir,
         src_filename=src_filename,
         output_filename=output_filename,
-        parallel=parallel)
+        parallel=parallel,
+        njobs=njobs)
     adding.compute(number_subjects=number_subjects)
 
 
@@ -271,7 +275,8 @@ def main(argv):
         src_filename=params["src_filename"],
         output_filename=params["output_filename"],
         parallel=params['parallel'],
-        number_subjects=params['nb_subjects'])
+        number_subjects=params['nb_subjects'],
+        njobs=params['njobs'])
 
 
 if __name__ == '__main__':

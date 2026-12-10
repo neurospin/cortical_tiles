@@ -105,9 +105,8 @@ class GraphConvert2Skeleton(graph_step.GraphStep):
                  side, junction, parallel,
                  path_to_graph, bids, qc_path, njobs, skip_dir=None, graph_label=None, graphs=None):
         self.junction = junction
-        self.njobs = njobs
         super().__init__(src_dir, skeleton_dir, side, parallel, path_to_graph, bids, qc_path, skip_dir,
-                         graph_label, graphs)
+                         graph_label, graphs, njobs)
 
     def get_skeleton_filename(self, subject, graph_file):
         key = session_key(subject, graph_file, self.bids)

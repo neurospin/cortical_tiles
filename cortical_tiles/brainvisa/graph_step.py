@@ -19,6 +19,7 @@ from cortical_tiles.brainvisa.utils.constants import (
 )
 from cortical_tiles.brainvisa.utils.folder import create_folder
 from cortical_tiles.brainvisa.utils.logs import setup_log
+from cortical_tiles.brainvisa.utils.parallel import add_njobs_option
 from cortical_tiles.brainvisa.utils.skip_list import session_key
 from cortical_tiles.brainvisa.utils.subjects import get_number_subjects, is_it_a_subject
 
@@ -109,6 +110,7 @@ def build_parser(cli):
     subject_cli.add_graph_options(parser)
     for flags, options in _options_after_graph(cli):
         parser.add_argument(*flags, **options)
+    add_njobs_option(parser)
     return parser
 
 
@@ -128,9 +130,21 @@ class GraphStep(subject_cli.GraphStepInputs):  # noqa: V102 - used by the graph 
     SERIAL_MESSAGE = "SERIAL MODE: subjects are scanned serially, without parallelism"
 
     def __init__(
-        self, src_dir, output_dir, side, parallel, path_to_graph, bids, qc_path, skip_dir, graph_label, graphs
+        self,
+        src_dir,
+        output_dir,
+        side,
+        parallel,
+        path_to_graph,
+        bids,
+        qc_path,
+        skip_dir,
+        graph_label,
+        graphs,
+        njobs=None,
     ):
         self.src_dir = src_dir
+        self.njobs = njobs
         self.skip_dir = output_dir if skip_dir is None else skip_dir
         self.side = side
         self.qc_path = qc_path
