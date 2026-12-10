@@ -468,7 +468,7 @@ def run_with_params(params: dict):
                 'side': params['side'],
                 'parallel': params['parallel'],
                 'resampled_skel': params['resampled_skel'],
-                'nb_subjects': params['nb_subjects'],
+                'number_subjects': params['nb_subjects'],
                 'njobs': params['njobs']}
 
             setup_log(

@@ -60,7 +60,7 @@ from p_tqdm import p_map
 from cortical_tiles.brainvisa import exception_handler
 from cortical_tiles.brainvisa.utils.folder import create_folder
 from cortical_tiles.brainvisa.utils.subjects import get_number_subjects
-from cortical_tiles.brainvisa.utils.subjects import select_subjects_int, select_subjects
+from cortical_tiles.brainvisa.utils.subjects import select_subjects_int
 from cortical_tiles.brainvisa.utils.logs import setup_log
 from cortical_tiles.brainvisa.utils.parallel import add_njobs_option, define_njobs
 from cortical_tiles.brainvisa.utils.distmap import \
@@ -209,7 +209,13 @@ class SkelConvert2DistMap:
 
     def compute(self, number_subjects):
         """Loops over subjects and converts graphs into distmaps.
+
+        Args:
+            number_subjects: int (-1 = all subjects) or str ("all" or a
+                non-negative decimal), normalised by get_number_subjects
         """
+        if isinstance(number_subjects, str):
+            number_subjects = get_number_subjects(number_subjects)
         # Gets list fo subjects
         filenames = sorted(glob.glob(f"{self.src_dir}/{self.side}/*.nii.gz"))
 
@@ -217,7 +223,8 @@ class SkelConvert2DistMap:
             re.search(
                 f"({self.side}skeleton_generated_)(.*)(\\.nii\\.gz)",
                 filename).group(2) for filename in filenames]
-        list_subjects = select_subjects(list_subjects, number_subjects)
+        list_subjects = select_subjects_int(
+            list_subjects, list_subjects, number_subjects)
         log.info(f"list_subjects[:5] before = {list_subjects[:5]}")
         list_subjects = \
             get_not_processed_subjects_distmap(list_subjects, self.distmap_dir)
