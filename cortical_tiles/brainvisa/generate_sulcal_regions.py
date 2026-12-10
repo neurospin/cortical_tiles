@@ -218,7 +218,7 @@ class RegionPipelineRunner:
                                 cfg["region_name"], side, input_type, exc)
                     raised_sides.add(side)
                     continue
-                print(
+                log.debug(
                     f"\nEND\n"
                     f"{cfg['region_name']} {side} {input_type} ok\n"
                 )
@@ -512,7 +512,7 @@ def main(argv):
 
     # Parsing arguments
     params = parse_args(argv)
-    print(params)
+    log.debug(params)
 
     # Actual API
     outcome = generate_sulcal_regions(**params)
