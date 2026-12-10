@@ -220,7 +220,7 @@ class CropGenerator:
         self.excluded_subjects = frozenset(excluded_subjects)
         self.skip_dir = crop_dir if skip_dir is None else skip_dir
         self.failed_subjects = set()
-        print(self.no_mask)
+        log.debug(self.no_mask)
 
         # Names of files in function of dictionary:
         #               keys -> 'subject' and 'side'

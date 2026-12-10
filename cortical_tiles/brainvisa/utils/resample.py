@@ -315,7 +315,7 @@ def resample(input_image: Union[str, aims.Volume],
                         os.unlink(t + '.minf')
 
         if reorder:
-            print('restoring values')
+            log.debug('restoring values')
             irepl = {v: k for k, v in repl.items()}
             virepl = {v: k for k, v in repl_cc.items()}
             icc = {}
@@ -358,9 +358,9 @@ def resample(input_image: Union[str, aims.Volume],
 
     else:
         if do_skel:
-            print('WARNING: skeletonization is only available with aims/vip '
-                  '>= 5.2. You are using {} so this step will not be '
-                  'done.'.format(aims.__version__))
+            log.warning('skeletonization is only available with aims/vip '
+                        '>= 5.2. You are using {} so this step will not be '
+                        'done.'.format(aims.__version__))
         # Create one bucket by value (except background)
         # FIXME: Create several buckets because I didn't understood how to add
         # several bucket to a BucketMap

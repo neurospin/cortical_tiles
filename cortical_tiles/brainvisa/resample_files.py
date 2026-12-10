@@ -254,7 +254,7 @@ def resample_one_distmap(input_image,
         ' -m ' + transfo_file + \
         ' -r ' + ref_file + \
         ' -t linear'
-    print(cmd_normalize)
+    log.debug(cmd_normalize)
     os.system(cmd_normalize)
 
 

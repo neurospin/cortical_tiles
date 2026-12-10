@@ -172,14 +172,14 @@ class FoldLabelMasker:
                 f"subject {subject} has incompatible foldlabel and skeleton. "
                 f"{np.sum(s)} vx in skeleton, {np.sum(f)} vx in foldlabel")
             idxs = np.where(f != s)
-            print(idxs)
+            log.debug(idxs)
             for i in range(diff_fs):
                 x, y, z = idxs[0][i], idxs[1][i], idxs[2][i]
                 d, e, f = nearest_nonzero_idx(foldlabel[:, :, :, 0], x, y, z)
                 foldlabel[x, y, z, 0] = foldlabel[d, e, f, 0]
-                print(f"foldlabel has a 0 at index {x,y,z}, "
-                    f"nearest nonzero at index {d,e,f}, "
-                    f"value {foldlabel[d,e,f,0]}")
+                log.debug(f"foldlabel has a 0 at index {x,y,z}, "
+                          f"nearest nonzero at index {d,e,f}, "
+                          f"value {foldlabel[d,e,f,0]}")
         f = foldlabel != 0
         if np.sum(f != s) != 0:
             raise ValueError(

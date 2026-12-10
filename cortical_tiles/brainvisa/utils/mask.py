@@ -124,7 +124,7 @@ def compute_simple_mask(
         arr_result = np.asarray(mask_result)
         log.info(f"first sulcus: {sulci_list[0]}")
         for k, mask in enumerate(list_masks[1:]):
-            print(f"sulcus {sulci_list[k+1]}")
+            log.debug(f"sulcus {sulci_list[k+1]}")
             arr = np.asarray(mask)
             arr_result += arr
 
@@ -176,7 +176,7 @@ def compute_intersection_mask(
     # Computes the mask being a combination of all masks
     mask_result = list_masks[0]
     if len(list_masks) == 1:
-        print(f"only one sulcus: {sulci_list[0]}")
+        log.debug(f"only one sulcus: {sulci_list[0]}")
         mask_result[np.asarray(mask_result) <= threshold] = 0
         arr_result = np.asarray(dl.dilate(mask_result, radius=dilation))
         np.asarray(mask_result)[:] = arr_result
@@ -184,9 +184,9 @@ def compute_intersection_mask(
     else:
         arr_result = np.asarray(mask_result)
         arr_result = (arr_result > 0).astype(np.int16)
-        print(f"first sulcus: {sulci_list[0]}")
+        log.debug(f"first sulcus: {sulci_list[0]}")
         for k, mask in enumerate(list_masks[1:]):
-            print(f"sulcus {sulci_list[k+1]}")
+            log.debug(f"sulcus {sulci_list[k+1]}")
             arr = np.asarray(mask)
             arr = (arr > 0).astype(np.int16)
             arr_result = intersect_binary(arr_result, arr)
@@ -195,14 +195,14 @@ def compute_intersection_mask(
         mask_result[np.asarray(mask_result) <= threshold] = 0
         arr_result = np.asarray(dl.dilate(mask_result, radius=dilation))
         np.asarray(mask_result)[:] = arr_result
-        print(
+        log.debug(
             f"np.unique(mask_result) = "
             f"{np.unique(np.asarray(mask_result), return_counts=True)}")
 
-    print(
+    log.debug(
         f"np.unique after intersection = "
         f"{np.unique(arr_result, return_counts=True)}")
-    print(f"Shape after intersection = {arr_result.shape}")
+    log.debug(f"Shape after intersection = {arr_result.shape}")
 
     # Computes the mask bounding box
     bbmin, bbmax = compute_bbox_mask(arr_result)
