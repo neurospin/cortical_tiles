@@ -299,6 +299,8 @@ def test_main_calls_remove_ventricle_with_parsed_arguments(tmp_path, monkeypatch
             "-a",
             "-n",
             "3",
+            "--njobs",
+            "5",
         ]
     )
 
@@ -315,6 +317,7 @@ def test_main_calls_remove_ventricle_with_parsed_arguments(tmp_path, monkeypatch
             bids=True,
             parallel=True,
             number_subjects=3,
+            njobs=5,  # REQ-NJOBS-BDRABCZUK-1722A9CEA783 (user decision 2026-12-10)
         )
     ]
 

@@ -115,9 +115,9 @@ class GraphGenerateTransform(graph_step.GraphStep):
 
     def __init__(self, src_dir, transform_dir,
                  side, parallel,
-                 path_to_graph, bids, qc_path, skip_dir=None, graph_label=None, graphs=None):
+                 path_to_graph, bids, qc_path, skip_dir=None, graph_label=None, graphs=None, njobs=None):
         super().__init__(src_dir, transform_dir, side, parallel, path_to_graph, bids, qc_path, skip_dir,
-                         graph_label, graphs)
+                         graph_label, graphs, njobs)
 
     def generate_one_transform(self, subject: str):  # noqa: V105 - used through graph_step.GraphStep
         """Generates and writes ICBM2009c transform for one subject."""
@@ -151,7 +151,7 @@ class GraphGenerateTransform(graph_step.GraphStep):
         aims.write(g_to_icbm_template, output_file)
 
     def map_parallel(self, one_subject, list_subjects):  # noqa: V105 - used through graph_step.GraphStep
-        return pqdm(list_subjects, one_subject, n_jobs=define_njobs())
+        return pqdm(list_subjects, one_subject, n_jobs=define_njobs(self.njobs))
 
     def compute(self, nb_subjects):  # noqa: V105 - used through graph_step.GraphStep
         """Loops over subjects to generate transforms to ICBM2009c from graphs.
@@ -192,7 +192,8 @@ class GraphGenerateTransform(graph_step.GraphStep):
 
 def generate_ICBM2009c_transforms(src_dir=_SRC_DIR_DEFAULT, transform_dir=_TRANSFORM_DIR_DEFAULT, path_to_graph=None,
                                   side=_SIDE_DEFAULT, bids=False, parallel=False, nb_subjects=_ALL_SUBJECTS,
-                                  qc_path=_QC_PATH_DEFAULT, skip_dir=None, graph_label=None, graphs=None):
+                                  qc_path=_QC_PATH_DEFAULT, skip_dir=None, graph_label=None, graphs=None,
+                                  njobs=None):
     """Generates skeletons from graphs
 
     skip_dir: directory of the per-side skip lists (cortical_tiles skip_list

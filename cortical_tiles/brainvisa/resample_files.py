@@ -61,7 +61,7 @@ from os.path import basename
 from p_tqdm import p_map
 
 from cortical_tiles.brainvisa import exception_handler
-from cortical_tiles.brainvisa.utils.parallel import define_njobs
+from cortical_tiles.brainvisa.utils.parallel import add_njobs_option, define_njobs
 from cortical_tiles.brainvisa.utils.resample import resample
 from cortical_tiles.brainvisa.utils.referentials import \
     generate_ref_volume_ICBM2009c
@@ -266,7 +266,7 @@ class FileResampler:
 
     def __init__(self, src_dir, resampled_dir, transform_dir,
                  side, out_voxel_size, parallel,
-                 do_skel, immortals, srand=None, skip_dir=None
+                 do_skel, immortals, srand=None, skip_dir=None, njobs=None
                  ):
         """Inits with list of directories
 
@@ -279,9 +279,11 @@ class FileResampler:
             parallel: does parallel computation if True
             skip_dir: directory of the per-side skip lists
                 (default: resampled_dir)
+            njobs: number of parallel workers (default: define_njobs())
         """
         self.side = side
         self.parallel = parallel
+        self.njobs = njobs
         self.skip_dir = resampled_dir if skip_dir is None else skip_dir
 
         # Names of files in function of dictionary: keys = 'subject' and 'side'
@@ -435,7 +437,7 @@ class FileResampler:
                     results = p_map(
                         self.resample_one_subject_or_skip,
                         list_subjects,
-                        num_cpus=define_njobs())
+                        num_cpus=define_njobs(self.njobs))
                 else:
                     log.info(
                         "SERIAL MODE: subjects are scanned serially")
@@ -473,7 +475,7 @@ class SkeletonResampler(FileResampler):
     def __init__(self, src_dir, resampled_dir, transform_dir,
                  side, out_voxel_size, parallel, src_filename,
                  output_filename, do_skel, immortals, srand=None,
-                 skip_dir=None
+                 skip_dir=None, njobs=None
                  ):
         """Inits with list of directories
 
@@ -494,7 +496,7 @@ class SkeletonResampler(FileResampler):
             transform_dir=transform_dir, side=side,
             out_voxel_size=out_voxel_size, parallel=parallel,
             do_skel=do_skel, immortals=immortals, srand=srand,
-            skip_dir=skip_dir)
+            skip_dir=skip_dir, njobs=njobs)
 
         # skeletonization parameters
         self.do_skel = do_skel
@@ -545,7 +547,7 @@ class FoldLabelResampler(FileResampler):
 
     def __init__(self, src_dir, resampled_dir, transform_dir,
                  side, out_voxel_size, parallel, src_filename,
-                 output_filename, do_skel, immortals, skip_dir=None
+                 output_filename, do_skel, immortals, skip_dir=None, njobs=None
                  ):
         """Inits with list of directories
 
@@ -565,7 +567,8 @@ class FoldLabelResampler(FileResampler):
             src_dir=src_dir, resampled_dir=resampled_dir,
             transform_dir=transform_dir, side=side,
             out_voxel_size=out_voxel_size, parallel=parallel,
-            do_skel=do_skel, immortals=immortals, skip_dir=skip_dir)
+            do_skel=do_skel, immortals=immortals, skip_dir=skip_dir,
+            njobs=njobs)
 
         # Names of files in function of dictionary: keys = 'subject' and 'side'
         # Src directory contains either 'R' or 'L' a subdirectory
@@ -604,7 +607,7 @@ class DistMapResampler(FileResampler):
 
     def __init__(self, src_dir, resampled_dir, transform_dir,
                  side, out_voxel_size, parallel, src_filename,
-                 output_filename, do_skel, immortals, skip_dir=None
+                 output_filename, do_skel, immortals, skip_dir=None, njobs=None
                  ):
         """Inits with list of directories
         Args:
@@ -619,7 +622,8 @@ class DistMapResampler(FileResampler):
             src_dir=src_dir, resampled_dir=resampled_dir,
             transform_dir=transform_dir, side=side,
             out_voxel_size=out_voxel_size, parallel=parallel,
-            do_skel=do_skel, immortals=immortals, skip_dir=skip_dir)
+            do_skel=do_skel, immortals=immortals, skip_dir=skip_dir,
+            njobs=njobs)
 
         # Names of files in function of dictionary: keys = 'subject' and 'side'
         # Src directory contains either 'R' or 'L' a subdirectory
@@ -731,6 +735,8 @@ def parse_args(argv):
         'If one option -v (or -vv) or more is provided '
         'then logging.DEBUG is selected.')
 
+    add_njobs_option(parser)
+
     params = {}
 
     args = parser.parse_args(argv)
@@ -753,6 +759,7 @@ def parse_args(argv):
     params['output_filename'] = args.output_filename
     params['skel_seed'] = args.skel_seed
     params['skip_dir'] = args.skip_dir
+    params['njobs'] = args.njobs
 
     return params
 
@@ -769,7 +776,8 @@ def resample_files(
         src_filename=_SKELETON_FILENAME,
         output_filename=_RESAMPLED_SKELETON_FILENAME,
         skel_seed=None,
-        skip_dir=None):
+        skip_dir=None,
+        njobs=None):
 
     if input_type == "skeleton":
         src_filename = (_SKELETON_FILENAME
@@ -790,7 +798,8 @@ def resample_files(
             do_skel=True,
             immortals=[30, 50, 80, 35, 110, 120],
             srand=skel_seed,
-            skip_dir=skip_dir)
+            skip_dir=skip_dir,
+            njobs=njobs)
     elif input_type == "foldlabel":
         src_filename = (_FOLDLABEL_FILENAME
                         if src_filename is None
@@ -809,7 +818,8 @@ def resample_files(
             output_filename=output_filename,
             do_skel=False,
             immortals=[],
-            skip_dir=skip_dir)
+            skip_dir=skip_dir,
+            njobs=njobs)
     elif input_type == "distmap":
         resampler = DistMapResampler(
             src_dir=src_dir,
@@ -822,7 +832,8 @@ def resample_files(
             output_filename=output_filename,
             do_skel=False,
             immortals=[],
-            skip_dir=skip_dir)
+            skip_dir=skip_dir,
+            njobs=njobs)
     else:
         raise ValueError(
             "input_type: shall be either 'skeleton', 'foldlabel' "

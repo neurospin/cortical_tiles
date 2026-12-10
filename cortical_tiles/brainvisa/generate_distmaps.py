@@ -62,6 +62,7 @@ from cortical_tiles.brainvisa.utils.folder import create_folder
 from cortical_tiles.brainvisa.utils.subjects import get_number_subjects
 from cortical_tiles.brainvisa.utils.subjects import select_subjects_int
 from cortical_tiles.brainvisa.utils.logs import setup_log
+from cortical_tiles.brainvisa.utils.parallel import add_njobs_option, define_njobs
 from cortical_tiles.brainvisa.utils.distmap import \
     generate_distmap_from_resampled_skeleton, \
     generate_distmap_from_skeleton_file
@@ -121,6 +122,7 @@ def parse_args(argv):
         'If no option is provided then logging.INFO is selected. '
         'If one option -v (or -vv) or more is provided '
         'then logging.DEBUG is selected.')
+    add_njobs_option(parser)
 
     args = parser.parse_args(argv)
 
@@ -138,6 +140,7 @@ def parse_args(argv):
     params['resampled_skel'] = args.resampled_skel
     # Checks if nb_subjects is either the string "all" or a positive integer
     params['nb_subjects'] = get_number_subjects(args.nb_subjects)
+    params['njobs'] = args.njobs
 
     return params
 
@@ -150,8 +153,9 @@ class SkelConvert2DistMap:
     """
 
     def __init__(self, src_dir, distmaps_dir,
-                 side, parallel, resampled_skel=False):
+                 side, parallel, resampled_skel=False, njobs=None):
         self.src_dir = src_dir
+        self.njobs = njobs
         self.distmap_dir = distmaps_dir
         self.side = side
         self.parallel = parallel
@@ -235,7 +239,7 @@ class SkelConvert2DistMap:
 
             p_map(self.generate_one_distmap,
                   list_subjects,
-                  num_cpus=20)
+                  num_cpus=define_njobs(self.njobs))
         else:
             log.info(
                 "SERIAL MODE: subjects are scanned serially, "
@@ -254,7 +258,8 @@ def generate_distmaps(
         side=_SIDE_DEFAULT,
         parallel=False,
         resampled_skel=True,
-        number_subjects=_ALL_SUBJECTS):
+        number_subjects=_ALL_SUBJECTS,
+        njobs=None):
     """Generates distmaps from skeletons"""
 
     # Initialization
@@ -263,7 +268,8 @@ def generate_distmaps(
         distmaps_dir=distmaps_dir,
         side=side,
         parallel=parallel,
-        resampled_skel=resampled_skel
+        resampled_skel=resampled_skel,
+        njobs=njobs
     )
     # Actual generation of skeletons from graphs
     conversion.compute(number_subjects=number_subjects)
@@ -286,7 +292,8 @@ def main(argv):
         side=params['side'],
         parallel=params['parallel'],
         resampled_skel=params['resampled_skel'],
-        number_subjects=params['nb_subjects'])
+        number_subjects=params['nb_subjects'],
+        njobs=params['njobs'])
 
 
 if __name__ == '__main__':

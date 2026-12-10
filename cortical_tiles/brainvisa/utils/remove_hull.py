@@ -49,10 +49,11 @@ import dico_toolbox as dtx
 import numpy as np
 import pandas as pd
 import six
-from joblib import cpu_count
 from pqdm.processes import pqdm
 # pyAims import
 from soma import aims
+
+from cortical_tiles.brainvisa.utils.parallel import add_njobs_option, define_njobs
 
 _AIMS_BINARY_ONE = 32767
 _EXTERNAL = 11  # Value of external part
@@ -74,13 +75,6 @@ _TGT_DIR_DEFAULT = \
     '/neurospin/dico/data/cortical_tiles/data/crops/SC/sulcus_based/2mm/meshes/'
 
 _SIDE_DEFAULT = 'R'
-
-
-def define_njobs():
-    """Returns number of cpus used by main loop
-    """
-    nb_cpus = cpu_count()
-    return max(nb_cpus - 2, 1)
 
 
 def remove_hull(arr, padding=_DEFAULT_PADDING, ext=_DEFAULT_PADDING):
@@ -177,7 +171,8 @@ class DatasetHullRemoved:
                  side=_SIDE_DEFAULT,
                  number_subjects=_ALL_SUBJECTS,
                  list_subjects=None,
-                 file_subjects=None):
+                 file_subjects=None,
+                 njobs=None):
         """Inits with list of directories and side
 
         Args:
@@ -185,8 +180,10 @@ class DatasetHullRemoved:
                     containing crops images
             tgt_dir: name of target (output) directory with full path
             side: hemisphere side (L for left, or R for right hemisphere)
+            njobs: number of parallel workers (default: define_njobs())
         """
         self.side = side
+        self.njobs = njobs
         self.src_dir = os.path.join(src_dir, f"{self.side}crops")
         self.tgt_dir = tgt_dir
 
@@ -265,11 +262,13 @@ class DatasetHullRemoved:
         if not len(self.list_subjects):
             return {}
 
-        # Parallelization of mesh generation
+        # Parallelization of mesh generation; no job count keeps the
+        # define_njobs() default of utils.parallel
+        njobs = define_njobs() if self.njobs is None else define_njobs(self.njobs)
         result = pqdm(
             self.list_subjects,
             self.create_one_mesh,
-            n_jobs=define_njobs())
+            n_jobs=njobs)
         # result = []
         # for sub in self.list_subjects:
         #     bucket = self.create_one_mesh(sub)
@@ -317,6 +316,7 @@ def parse_args(argv):
         help='csv file containing subjects for whom creating meshes'
              '0 subject is allowed, for debug purpose.'
              'Default is : None')
+    add_njobs_option(parser)
 
     params = {}
 
@@ -338,6 +338,10 @@ def parse_args(argv):
         raise ValueError(
             "number_subjects must be either the string \"all\" or an integer")
     params['nb_subjects'] = number_subjects
+    # The job count is a key only when --njobs is given; main reads it with
+    # params.get('njobs'), None meaning the define_njobs() default.
+    if args.njobs is not None:
+        params['njobs'] = args.njobs
 
     return params
 
@@ -354,7 +358,8 @@ def main(argv):
                                      side=params['side'],
                                      number_subjects=params['nb_subjects'],
                                      list_subjects=None,
-                                     file_subjects=None)
+                                     file_subjects=None,
+                                     njobs=params.get('njobs'))
 
         dataset.create_meshes()
 

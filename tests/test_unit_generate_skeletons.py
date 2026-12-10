@@ -146,14 +146,35 @@ def test_main_calls_generate_skeletons_with_its_own_parameter_names(tmp_path, mo
     monkeypatch.setattr(gs, "generate_skeletons", lambda **kwargs: received.append(kwargs))
     monkeypatch.chdir(tmp_path)
 
-    gs.main(["-s", "morpho", "-o", "skel", "-i", "R", "-p", "PG", "-q", "qc.csv", "-j", "wide", "-b", "-a", "-n", "2"])
+    gs.main(
+        [
+            "-s",
+            "morpho",
+            "-o",
+            "skel",
+            "-i",
+            "R",
+            "-p",
+            "PG",
+            "-q",
+            "qc.csv",
+            "-j",
+            "wide",
+            "-b",
+            "-a",
+            "-n",
+            "2",
+            "--njobs",
+            "5",
+        ]
+    )
 
     assert len(received) == 1
     params = received[0]
-    # njobs and skip_dir have no CLI option: main leaves them at their defaults (REQ-CTILESTEST-157 lists the keywords).
+    # skip_dir has no CLI option: main leaves it at its default (REQ-CTILESTEST-157 lists the keywords).
+    # njobs comes from --njobs (REQ-NJOBS-BDRABCZUK-F4C0F1D3810E, user decision 2026-12-10).
     expected_names = set(inspect.signature(gs.GraphConvert2Skeleton.__init__).parameters) - {
         "self",
-        "njobs",
         "skip_dir",
     }
     assert set(params) == expected_names | {"nb_subjects"}
@@ -169,6 +190,7 @@ def test_main_calls_generate_skeletons_with_its_own_parameter_names(tmp_path, mo
         nb_subjects=2,
         graph_label=None,
         graphs=None,
+        njobs=5,
     )
 
 

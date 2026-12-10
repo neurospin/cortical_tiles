@@ -130,7 +130,7 @@ def build_distMap_filename(subject, tgt_dir):
     return f"{tgt_dir}/distance_map_{subject}.nii.gz"
 
 
-def loop_over_directory(src_dir, tgt_dir):
+def loop_over_directory(src_dir, tgt_dir, njobs=None):
     """Loops conversion over input directory
     """
     # Gets and creates all filenames
@@ -141,7 +141,7 @@ def loop_over_directory(src_dir, tgt_dir):
 
     pqdm(filenames,
          functools.partial(skel_2_distMap, tgt_dir=tgt_dir),
-         n_jobs=define_njobs())
+         n_jobs=define_njobs(njobs))
 
 
 @exception_handler

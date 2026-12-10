@@ -18,9 +18,20 @@ A second intended change (TASK-ARGDISC-BDRABCZUK-29E6AF60F467, REQ-ARGDISC-BDRAB
 help text describes the label suffix and the full folder name, so the REFERENCE subject_cli gets the current
 _GRAPH_LABEL_HELP (CURRENT_TEXTS) before the reference steps load; every other help line is still compared.
 
+A third intended change (TASK-NJOBS-BDRABCZUK-A33B68936CE7, REQ-NJOBS-BDRABCZUK-F4C0F1D3810E and
+REQ-NJOBS-BDRABCZUK-28F21AA62A28, user decision of 2026-12-10): each step's command line ends with a --njobs option
+(type int, default None, NJOBS_HELP), and generate_foldlabels and generate_ICBM2009c_transforms end with an njobs=None
+parameter (generate_skeletons already has one). So each REFERENCE parser gets that trailing --njobs option before it
+parses (_ParserWithNjobs: help text, usage, parse_args result and logged command line), each REFERENCE parse_args
+result holds njobs (_returning_njobs), and each REFERENCE API function without njobs takes it as its last parameter
+(_with_njobs). A serial run does not read the job count, so the wrapper
+drops it.
+
 Not run: parallel mode (-a), because the reference module, loaded from text, does not pickle into worker processes.
 """
 
+import argparse
+import functools
 import inspect
 import logging
 import os
@@ -56,6 +67,11 @@ OTHER_SUBJECT = "subj02"
 _LOADED = {}  # reference modules by stem, loaded once per process
 # subject_cli texts the REFERENCE module takes from the current one: the intended help change of the module docstring
 CURRENT_TEXTS = ("_GRAPH_LABEL_HELP",)
+# the help text of the intended --njobs option, the one generate_sulcal_regions.py already shows
+NJOBS_HELP = (
+    "Number of CPU cores allowed to use. Default is your maximum number of cores - 2 "
+    "or up to 22 if you have enough cores."
+)
 
 
 # --- the reference -----------------------------------------------------------------------------------------------
@@ -84,8 +100,53 @@ def _execute(stem):
     return module
 
 
+class _ParserWithNjobs(argparse.ArgumentParser):
+    """The REFERENCE parser with the intended change: a last --njobs option, added just before it parses."""
+
+    parsed = None  # the Namespace of the last parse, read by _returning_njobs
+
+    def parse_args(self, args=None, namespace=None):
+        if "--njobs" not in self._option_string_actions:
+            self.add_argument("--njobs", type=int, default=None, help=NJOBS_HELP)
+        _ParserWithNjobs.parsed = super().parse_args(args, namespace)
+        return _ParserWithNjobs.parsed
+
+
+# the argparse module as the REFERENCE step modules see it
+_ARGPARSE_WITH_NJOBS = types.SimpleNamespace(**{**vars(argparse), "ArgumentParser": _ParserWithNjobs})
+
+
+def _with_njobs(function):
+    """function, or when it has no njobs parameter, function taking a last njobs=None parameter it does not read."""
+    signature = inspect.signature(function)
+    if "njobs" in signature.parameters:
+        return function
+
+    @functools.wraps(function)
+    def taking_njobs(*args, njobs=None, **kwargs):  # a serial run does not read the job count
+        return function(*args, **kwargs)
+
+    njobs = inspect.Parameter("njobs", inspect.Parameter.POSITIONAL_OR_KEYWORD, default=None)
+    parameters = [*signature.parameters.values(), njobs]
+    taking_njobs.__signature__ = signature.replace(parameters=parameters)  # noqa: V101 - read by inspect.signature
+    return taking_njobs
+
+
+def _returning_njobs(parse_args):
+    """parse_args of a REFERENCE step whose result also holds the parsed njobs (generate_foldlabels' parse_args builds
+    its result key by key, the two others from vars(args))."""
+
+    @functools.wraps(parse_args)
+    def with_njobs(argv):
+        params = parse_args(argv)
+        params.setdefault("njobs", _ParserWithNjobs.parsed.njobs)
+        return params
+
+    return with_njobs
+
+
 def reference(stem):
-    """The step module <stem> at REFERENCE, importing subject_cli at REFERENCE too."""
+    """The step module <stem> at REFERENCE, importing subject_cli at REFERENCE too, with the intended --njobs change."""
     if "subject_cli" not in _LOADED:
         _LOADED["subject_cli"] = _execute("subject_cli")
         for text in CURRENT_TEXTS:
@@ -94,7 +155,12 @@ def reference(stem):
         with pytest.MonkeyPatch.context() as patch:
             patch.setitem(sys.modules, "cortical_tiles.brainvisa.subject_cli", _LOADED["subject_cli"])
             patch.setattr(cortical_tiles.brainvisa, "subject_cli", _LOADED["subject_cli"], raising=False)
-            _LOADED[stem] = _execute(stem)
+            module = _execute(stem)
+        module.argparse = _ARGPARSE_WITH_NJOBS
+        # main looks parse_args and the API function up by name
+        module.parse_args = _returning_njobs(module.parse_args)
+        setattr(module, stem, _with_njobs(getattr(module, stem)))
+        _LOADED[stem] = module
     return _LOADED[stem]
 
 
@@ -353,6 +419,7 @@ ARGUMENT_LISTS = [
     ("right_side", ["-i", "R"]),
     ("bad_nb_subjects", ["-n", "-2"]),
     ("unknown_option", ["--bogus"]),
+    ("njobs", ["--njobs", "3"]),
 ]
 
 # (id, tree, extra keyword arguments of the API function given the tree root)
