@@ -47,6 +47,7 @@
 """
 
 import argparse
+import functools
 import glob
 import os
 import re
@@ -89,29 +90,25 @@ def parse_args(argv):
              'If no option is provided then logging.INFO is selected. '
              'If one option -v (or -vv) or more is provided '
              'then logging.DEBUG is selected.')
+    args = parser.parse_args(argv)
+
     # Writes command line argument to target dir for logging
     setup_log(args,
-              log_dir=f"{args.output_dir}/..",
-              prog_name=os.path.basename(__file__),
-              suffix='right' if args.side == 'R' else 'left')
-
-    args = parser.parse_args(argv)
+              log_dir=f"{args.tgt_dir}/..",
+              prog_name=os.path.basename(__file__))
 
     return args
 
 
-def skel_2_distMap(subject):
-    """Reads volume, converts and writes back bucket.
+def skel_2_distMap(skeleton_filename, tgt_dir):
+    """Converts one skeleton file into a distance map in tgt_dir.
 
     Args:
-        vol_filename [str]: path to input volume file
-        bucket_filename [str]: path to output bucket file
+        skeleton_filename [str]: path to input skeleton file
+        tgt_dir [str]: directory where the distance map is written
     """
-    src_dir = "/neurospin/dico/data/cortical_tiles/datasets/hcp/skeleton/R"
-    tgt_dir = "/neurospin/dico/data/cortical_tiles/datasets/hcp/distance_map/R"
-
+    subject = get_subject_name(skeleton_filename)
     log.info(subject)
-    skeleton_filename = f"{src_dir}/Rskeleton_generated_{subject}.nii.gz"
     distMap_filename = build_distMap_filename(subject, tgt_dir)
 
     cmd_distMap = 'VipDistanceMap' + \
@@ -123,8 +120,8 @@ def skel_2_distMap(subject):
 
 
 def get_subject_name(filename):
-    "Returns file basename without extension"
-    subject = re.search('(\\d{6})', filename).group(1)
+    "Returns the first 6-digit run of the file basename"
+    subject = re.search('(\\d{6})', os.path.basename(filename)).group(1)
     return subject
 
 
@@ -141,13 +138,10 @@ def loop_over_directory(src_dir, tgt_dir):
     subjects = [get_subject_name(filename) for filename in filenames]
     log.info(f"subjects[:5] = {subjects[:5]}")
     log.debug(subjects)
-    # distMap_filenames = [build_distMap_filename(subject, tgt_dir)
-    # for subject in subjects]
 
-    # for sub in tqdm(subjects):
-    #    skel_2_distMap(sub)
-
-    pqdm(subjects, skel_2_distMap, n_jobs=define_njobs())
+    pqdm(filenames,
+         functools.partial(skel_2_distMap, tgt_dir=tgt_dir),
+         n_jobs=define_njobs())
 
 
 @exception_handler
