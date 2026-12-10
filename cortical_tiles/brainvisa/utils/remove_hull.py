@@ -262,11 +262,13 @@ class DatasetHullRemoved:
         if not len(self.list_subjects):
             return {}
 
-        # Parallelization of mesh generation
+        # Parallelization of mesh generation; no job count keeps the
+        # define_njobs() default of utils.parallel
+        njobs = define_njobs() if self.njobs is None else define_njobs(self.njobs)
         result = pqdm(
             self.list_subjects,
             self.create_one_mesh,
-            n_jobs=define_njobs(self.njobs))
+            n_jobs=njobs)
         # result = []
         # for sub in self.list_subjects:
         #     bucket = self.create_one_mesh(sub)
@@ -336,7 +338,10 @@ def parse_args(argv):
         raise ValueError(
             "number_subjects must be either the string \"all\" or an integer")
     params['nb_subjects'] = number_subjects
-    params['njobs'] = args.njobs
+    # The job count is a key only when --njobs is given; main reads it with
+    # params.get('njobs'), None meaning the define_njobs() default.
+    if args.njobs is not None:
+        params['njobs'] = args.njobs
 
     return params
 
@@ -354,7 +359,7 @@ def main(argv):
                                      number_subjects=params['nb_subjects'],
                                      list_subjects=None,
                                      file_subjects=None,
-                                     njobs=params['njobs'])
+                                     njobs=params.get('njobs'))
 
         dataset.create_meshes()
 

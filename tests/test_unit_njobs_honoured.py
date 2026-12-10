@@ -383,8 +383,8 @@ REGION_RUNS = [
 def test_region_run_passes_job_count_to_step(tmp_path, regions_json, calls, input_type, step):
     """run_with_params with params['njobs'] == 7 calls the step with njobs=7, a keyword the real step accepts.
 
-    Only the njobs keyword is checked against the real signature: the region run hands generate_distmaps an
-    nb_subjects keyword its signature (number_subjects) does not have, which is outside this Task.
+    Only the njobs keyword is checked against the real signature; the other keywords the region run hands each
+    step are outside this Task.
     """
     params = region_graph_tests._params(tmp_path, regions_json, input_type)
     params["njobs"] = 7
