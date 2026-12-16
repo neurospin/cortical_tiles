@@ -29,6 +29,9 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["cortical_tiles"]
 
+[tool.hatch.build.targets.wheel.shared-data]
+"share/cortical_tiles" = "share/cortical_tiles"
+
 [tool.hatch.build.targets.sdist]
 include = ["AUTHORS.rst", "cortical_tiles", "data", "docs", "examples", "LICENSE", "MANIFEST.in", "pyproject.toml", "README_local.rst", "README.rst", "ruff.toml", "tests"]
 

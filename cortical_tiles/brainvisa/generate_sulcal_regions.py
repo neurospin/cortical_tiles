@@ -326,6 +326,26 @@ def _run_regions(resolved_config, regions, sides, input_types, njobs):
     return raised_sides
 
 
+def get_share_path():
+    d = get_nth_parent_dir(__file__, 3)
+    s1 = os.path.join(d, 'share')
+    if os.path.exists(os.path.join(s1, 'cortical_tiles')):
+        return s1
+    s2 = os.path.join(get_nth_parent_dir(d, 3), 'share')
+    if os.path.exists(os.path.join(s2, 'cortical_tiles')):
+        return s2
+    # fail
+    return None
+
+
+def get_champollion_pipeline_path():
+    try:
+        import champollion_pipeline
+        return os.path.dirname(champollion_pipeline.__file__)
+    except ImportError:
+        return get_nth_parent_dir(__file__, 4)
+
+
 def generate_sulcal_regions(regions, sides, input_types,
                             path_dataset, verbose, output_dir, path_to_graph,
                             path_sk_with_hull, sk_qc_path, njobs, masks=None,
@@ -377,13 +397,13 @@ def generate_sulcal_regions(regions, sides, input_types,
                 continue
             if k == "brain_regions_json":
                 resolved_config[k] = join(
-                    get_nth_parent_dir(os.getcwd(), 4),
-                    'sulci_regions_champollion_V1.json'
+                    get_champollion_pipeline_path(),
+                    'resources/sulci_regions_champollion_V1.json'
                 )
             elif k == "supervised_output_dir":
                 resolved_config[k] = join(
-                    get_nth_parent_dir(os.getcwd(), 3),
-                    'cortical_tiles/data'
+                    get_share_path(),
+                    'cortical_tiles'
                 )
             elif k == "graphs_dir":
                 resolved_config[k] = join(
