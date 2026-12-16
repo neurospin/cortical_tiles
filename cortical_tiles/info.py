@@ -1,15 +1,18 @@
 # -*- coding: utf-8 -*-
 
-version_major = 0
-version_minor = 0
-version_micro = 1
-version_extra = ''
+import importlib.metadata
 
-# Format expected by setup.py and doc/source/conf.py: string of form "X.Y.Z"
-__version__ = "%s.%s.%s%s" % (version_major,
-                              version_minor,
-                              version_micro,
-                              version_extra)
+
+try:
+    __version__ = importlib.metadata.version("cortical_tiles")
+except importlib.metadata.PackageNotFoundError:
+    __version__ = None
+
+version_list = __version__.split('.')
+version_num = [int(x) for x in version_list[:3]]
+version_major, version_minor, version_micro = version_num
+version_extra = '' if len(version_list) < 4 else version_list[3]
+
 CLASSIFIERS = ['Development Status :: 5 - Production/Stable',
                'Environment :: Console',
                'Intended Audience :: Developers',
