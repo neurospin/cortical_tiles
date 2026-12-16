@@ -298,8 +298,8 @@ def get_not_processed_cropped_files(src_dir, tgt_dir):
                     for subject in src_subjects]
     src_subjects = [subject.split(".")[0] for subject in src_subjects]
 
-    tgt_subjects = [subject.split("_cropped")[0] for subject in tgt_files]
-    tgt_subjects = [subject.split("/")[-1] for subject in tgt_subjects]
+    tgt_subjects = [os.path.basename(subject).split("_cropped")[0]
+                    for subject in tgt_files]
 
     not_processed_subjects = list(set(src_subjects) - set(tgt_subjects))
 
