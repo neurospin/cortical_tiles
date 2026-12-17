@@ -17,7 +17,7 @@ Requirements are tracked in champollion_pipeline's elm/REQUIREMENTS.md.
 
 import glob
 import os
-from os.path import dirname, join
+from os.path import join
 
 import numpy as np
 import pytest
@@ -25,11 +25,12 @@ from cortical_tiles.brainvisa.add_left_and_right_volumes import (
     AddLeftandRightVolumes,
     add_left_and_right_volumes,
 )
+from cortical_tiles.brainvisa.generate_sulcal_regions import get_share_path
 from cortical_tiles.brainvisa.remove_ventricle import remove_ventricle
 from cortical_tiles.brainvisa.utils.resample import resample
 from soma import aims
 
-_DATA_DIR = join(dirname(dirname(os.path.abspath(__file__))), "data")
+_DATA_DIR = join(get_share_path(), "cortical_tiles")
 _MORPHO_DIR = join(_DATA_DIR, "source", "unsupervised", "ANALYSIS", "3T_morphologist")
 _PATH_TO_GRAPH = "t1mri/default_acquisition/default_analysis/folds/3.1"
 _LABELLING_SESSION = "default_session_auto"

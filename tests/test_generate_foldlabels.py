@@ -5,11 +5,12 @@ from pathlib import Path
 import dico_toolbox as dtx
 import numpy as np
 from cortical_tiles.brainvisa import generate_foldlabels
+from cortical_tiles.brainvisa.generate_sulcal_regions import get_share_path
 from soma import aims
 
 from tests.graph_trees import ConvertingStep
 
-DATA_DIR = Path(__file__).resolve().parents[1] / "data"
+DATA_DIR = Path(get_share_path()) / "cortical_tiles"
 
 
 def test_generate_foldlabels_help():

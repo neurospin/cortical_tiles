@@ -7,8 +7,8 @@ dataset directory and runs ``generate_sulcal_regions.py -d <that dir>`` from the
 for one region (S.Or.), one side (R), one input type (skeleton) and one subject (100206),
 using only repository-tracked inputs:
 
-- sulcal graph: data/source/unsupervised/ANALYSIS/3T_morphologist/100206 (also used by test_benchmark)
-- 2mm region mask: data/mask/canonical_25/2mm/R/S.Or._right.nii.gz
+- sulcal graph: share/cortical_tiles/source/unsupervised/ANALYSIS/3T_morphologist/100206 (also used by test_benchmark)
+- 2mm region mask: share/cortical_tiles/mask/canonical_25/2mm/R/S.Or._right.nii.gz
 
 No tracked reference crop exists for this configuration, so the expectations below are a
 characterization recorded on 2026-10-01 (pixi default env of champollion_pipeline, cortical_tiles
@@ -30,8 +30,8 @@ from soma import aims
 
 REPO_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BRAINVISA_DIR = os.path.join(REPO_DIR, "cortical_tiles", "brainvisa")
-SUBJECT_DIR = os.path.join(REPO_DIR, "data/source/unsupervised/ANALYSIS/3T_morphologist/100206")
-SUPERVISED_OUTPUT_DIR = os.path.join(REPO_DIR, "data")  # holds mask/canonical_25/2mm
+SUBJECT_DIR = os.path.join(REPO_DIR, "share/cortical_tiles/source/unsupervised/ANALYSIS/3T_morphologist/100206")
+SUPERVISED_OUTPUT_DIR = os.path.join(REPO_DIR, "share/cortical_tiles")  # holds mask/canonical_25/2mm
 
 SUBJECT = "100206"
 REGION = "S.Or."

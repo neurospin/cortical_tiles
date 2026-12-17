@@ -10,10 +10,10 @@ from soma import aims
 # clone. The 1mm masks were moved to data/mask/canonical_25/1mm in 9afcf1e /
 # a2f67e9; S.C._right.nii.gz is byte-identical to the former data/mask/1mm one.
 REPO_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-mask_dir = os.path.join(REPO_DIR, "data/mask/canonical_25/1mm")
-src_dir = os.path.join(REPO_DIR, "data/source/unsupervised/ANALYSIS/3T_morphologist")
-bbox_dir = os.path.join(REPO_DIR, "data/reference/bbox/")
-ref_dir = os.path.join(REPO_DIR, "data/reference/benchmark")
+mask_dir = os.path.join(REPO_DIR, "share/cortical_tiles/mask/canonical_25/1mm")
+src_dir = os.path.join(REPO_DIR, "share/cortical_tiles/source/unsupervised/ANALYSIS/3T_morphologist")
+bbox_dir = os.path.join(REPO_DIR, "share/cortical_tiles/reference/bbox/")
+ref_dir = os.path.join(REPO_DIR, "share/cortical_tiles/reference/benchmark")
 # The expected abnormality list was never committed under data/reference; it
 # lives with the tests (tests/data is not gitignored, data/reference content is
 # upstream-owned).

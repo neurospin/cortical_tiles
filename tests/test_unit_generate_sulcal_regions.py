@@ -7,9 +7,13 @@ end-to-end path is covered by test_generate_sulcal_regions_smoke.py; here ``run_
 replaced, on the imported module, by a recorder, so each test only checks the configuration
 handed to it (milliseconds, no image processed).
 
-The module imports its sibling as a top-level module (``from generate_one_sulcal_region import``),
-so the brainvisa directory is put on sys.path, as in the smoke test. The ``$local`` branch derives
-two paths from the current working directory: those tests chdir into a pytest tmp dir.
+The script is imported here as a top-level module from the brainvisa directory, put on sys.path as
+in the smoke test; since the merge of origin/conda (TASK-CONDA-BDRABCZUK-8A5DCE156677) it imports
+its sibling as ``cortical_tiles.brainvisa.generate_one_sulcal_region``, so the script-level tests
+replace ``run_with_params`` on that module. The ``$local`` branch no longer reads the working
+directory: brain_regions_json comes from the caller's brain_regions_json argument and
+supervised_output_dir from the installation's share directory (REQ-CONDA-BDRABCZUK-B28588EF7634,
+-82FFDF7FA2CD, -598770DB9D66, -A51C905CBA79; they replace the cwd-based REQ-CTILESTEST-108/109).
 
 Characterization tests: behaviour recorded on cortical_tiles dev 4141bd8. Tests flagged "DEFECT"
 pin current behaviour that looks wrong; it is recorded, not fixed (tests-only rule of TASK-114).
@@ -188,38 +192,75 @@ LOCAL_KEYS = (
 
 @pytest.fixture
 def local_cwd(tmp_path, monkeypatch):
-    """chdir into <tmp>/p1/p2/p3/p4/p5 so that the 3rd and 4th parents stay inside tmp_path."""
+    """chdir into <tmp>/p1/p2/p3/p4/p5: no $local value may depend on the working directory."""
     cwd = tmp_path.joinpath("p1", "p2", "p3", "p4", "p5")
     cwd.mkdir(parents=True)
     monkeypatch.chdir(cwd)
     return tmp_path
 
 
-def _local_config(tmp_path):
-    return _dataset(tmp_path, {key: "$local" for key in LOCAL_KEYS})
+def _local_config(tmp_path, **explicit):
+    """Every LOCAL_KEYS value '$local', except the keys given explicitly."""
+    config = {key: "$local" for key in LOCAL_KEYS}
+    config.update(explicit)
+    return _dataset(tmp_path, config)
 
 
 # REQ-CTDEFECTS-21: a $local graph path with an empty argument raises, so every all-$local run
 # that is expected to succeed passes both graph arguments.
 LOCAL_GRAPH_ARGS = dict(path_to_graph="arg/graph", path_sk_with_hull="arg/hull")
+# REQ-CONDA-BDRABCZUK-82FFDF7FA2CD: a $local brain_regions_json without an argument raises, so every
+# all-$local run that is expected to succeed also passes brain_regions_json.
+REGIONS_JSON_ARG = "arg/sulci_regions_champollion_V1.json"
+LOCAL_ARGS = dict(LOCAL_GRAPH_ARGS, brain_regions_json=REGIONS_JSON_ARG)
 
 
-def test_local_brain_regions_json(gsr, calls, local_cwd):
-    """REQ-CTILESTEST-108: $local brain_regions_json -> <4th parent of cwd>/sulci_regions_champollion_V1.json."""
-    _run(gsr, _local_config(local_cwd), output_dir="out", **LOCAL_GRAPH_ARGS)
-    assert calls[0]["brain_regions_json"] == os.path.join(str(local_cwd / "p1"), "sulci_regions_champollion_V1.json")
+def test_local_brain_regions_json_takes_the_argument(gsr, calls, local_cwd):
+    """REQ-CONDA-BDRABCZUK-B28588EF7634: $local brain_regions_json -> the brain_regions_json argument."""
+    _run(gsr, _local_config(local_cwd), output_dir="out", **LOCAL_ARGS)
+    assert calls[0]["brain_regions_json"] == REGIONS_JSON_ARG
 
 
-def test_local_supervised_output_dir(gsr, calls, local_cwd):
-    """REQ-CTILESTEST-109: $local supervised_output_dir -> <3rd parent of cwd>/cortical_tiles/data."""
-    _run(gsr, _local_config(local_cwd), output_dir="out", **LOCAL_GRAPH_ARGS)
-    assert calls[0]["supervised_output_dir"] == os.path.join(str(local_cwd / "p1" / "p2"), "cortical_tiles/data")
+@pytest.mark.parametrize("empty", ["", None])
+def test_local_brain_regions_json_without_argument_raises_value_error(gsr, calls, local_cwd, empty):
+    """REQ-CONDA-BDRABCZUK-82FFDF7FA2CD: $local brain_regions_json + None/'' argument -> ValueError naming
+    brain_regions_json, before any region runs (no default path: cortical_tiles never reaches the pipeline)."""
+    with pytest.raises(ValueError, match="brain_regions_json"):
+        _run(gsr, _local_config(local_cwd), output_dir="out", brain_regions_json=empty, **LOCAL_GRAPH_ARGS)
+    assert calls == []
+
+
+@pytest.mark.parametrize(
+    "option, expected", [(["--brain_regions_json", "r/regions.json"], "r/regions.json"), ([], None)]
+)
+def test_parse_args_brain_regions_json_option(gsr, option, expected):
+    """REQ-CONDA-BDRABCZUK-0DFAE30859F6: --brain_regions_json reaches the key brain_regions_json; None when absent."""
+    params = gsr.parse_args(["-d", "D", "--path_to_graph", "G", "--path_sk_with_hull", "H", *option])
+    assert params["brain_regions_json"] == expected
+
+
+def test_local_supervised_output_dir_in_source_tree(gsr, calls, local_cwd):
+    """REQ-CONDA-BDRABCZUK-598770DB9D66: source tree: $local supervised_output_dir -> <repository>/share/cortical_tiles."""
+    _run(gsr, _local_config(local_cwd, brain_regions_json="cfg/regions.json"), output_dir="out", **LOCAL_GRAPH_ARGS)
+    assert calls[0]["supervised_output_dir"] == os.path.join(REPO_DIR, "share", "cortical_tiles")
+
+
+def test_local_supervised_output_dir_in_installed_package(gsr, calls, local_cwd, monkeypatch):
+    """REQ-CONDA-BDRABCZUK-A51C905CBA79: package in <prefix>/lib/<python>/site-packages: $local
+    supervised_output_dir -> <prefix>/share/cortical_tiles."""
+    prefix = local_cwd / "prefix"
+    module_dir = prefix.joinpath("lib", "python3.11", "site-packages", "cortical_tiles", "brainvisa")
+    module_dir.mkdir(parents=True)
+    (prefix / "share" / "cortical_tiles").mkdir(parents=True)
+    monkeypatch.setattr(gsr, "__file__", str(module_dir / "generate_sulcal_regions.py"))
+    _run(gsr, _local_config(local_cwd, brain_regions_json="cfg/regions.json"), output_dir="out", **LOCAL_GRAPH_ARGS)
+    assert calls[0]["supervised_output_dir"] == os.path.join(str(prefix / "share"), "cortical_tiles")
 
 
 def test_local_graphs_dir(gsr, calls, local_cwd):
     """REQ-CTILESTEST-110: $local graphs_dir -> <path_dataset>/derivatives/morphologist-6.0."""
     dataset = _local_config(local_cwd)
-    _run(gsr, dataset, output_dir="out", **LOCAL_GRAPH_ARGS)
+    _run(gsr, dataset, output_dir="out", **LOCAL_ARGS)
     assert calls[0]["graphs_dir"] == os.path.join(str(dataset), "derivatives/morphologist-6.0")
 
 
@@ -227,7 +268,7 @@ def test_local_graphs_dir(gsr, calls, local_cwd):
 def test_local_output_dir_uses_given_output_dir(gsr, calls, local_cwd, output_dir):
     """REQ-CTDEFECTS-14 (inverts REQ-CTILESTEST-111): $local output_dir, output_dir given -> join(dataset, output_dir)."""
     dataset = _local_config(local_cwd)
-    _run(gsr, dataset, output_dir=output_dir, **LOCAL_GRAPH_ARGS)
+    _run(gsr, dataset, output_dir=output_dir, **LOCAL_ARGS)
     assert calls[0]["output_dir"] == os.path.join(str(dataset), output_dir)
 
 
@@ -235,7 +276,7 @@ def test_local_output_dir_uses_given_output_dir(gsr, calls, local_cwd, output_di
 def test_local_output_dir_defaults_to_derivatives_when_not_given(gsr, calls, local_cwd, output_dir):
     """REQ-CTDEFECTS-15 (inverts REQ-CTILESTEST-112): $local output_dir, None/'' -> <dataset>/derivatives/cortical_tiles-<v>."""
     dataset = _local_config(local_cwd)
-    _run(gsr, dataset, output_dir=output_dir, **LOCAL_GRAPH_ARGS)
+    _run(gsr, dataset, output_dir=output_dir, **LOCAL_ARGS)
     expected = os.path.join(str(dataset), f"derivatives/cortical_tiles-{gsr._CORTICAL_TILES_VERSION}")
     assert calls[0]["output_dir"] == expected
 
@@ -245,7 +286,7 @@ def test_local_graph_paths_and_qc_path(gsr, calls, local_cwd):
 
     Its "else stay '$local'" half is inverted by REQ-CTDEFECTS-21 (see the next test).
     """
-    _run(gsr, _local_config(local_cwd), output_dir="out", sk_qc_path="arg/qc.tsv", **LOCAL_GRAPH_ARGS)
+    _run(gsr, _local_config(local_cwd), output_dir="out", sk_qc_path="arg/qc.tsv", **LOCAL_ARGS)
     assert calls[0]["path_to_graph"] == "arg/graph"
     assert calls[0]["path_to_skeleton_with_hull"] == "arg/hull"
     assert calls[0]["skel_qc_path"] == "arg/qc.tsv"
@@ -259,7 +300,7 @@ def test_local_graph_paths_and_qc_path(gsr, calls, local_cwd):
 def test_local_graph_path_with_empty_argument_raises_value_error(gsr, calls, local_cwd, config_key, argument, empty):
     """REQ-CTDEFECTS-21 (inverts REQ-CTILESTEST-113's "stay '$local'"): $local graph path + empty/None argument
     -> ValueError naming the config key and the argument, before any region runs."""
-    kwargs = dict(LOCAL_GRAPH_ARGS)
+    kwargs = dict(LOCAL_ARGS)
     kwargs[argument] = empty
     with pytest.raises(ValueError) as excinfo:
         _run(gsr, _local_config(local_cwd), output_dir="out", **kwargs)
@@ -358,7 +399,7 @@ class ScriptRun:
 
 @pytest.fixture
 def script(gsr, tmp_path, monkeypatch, caplog):
-    import generate_one_sulcal_region
+    from cortical_tiles.brainvisa import generate_one_sulcal_region
 
     return ScriptRun(tmp_path, monkeypatch, generate_one_sulcal_region, caplog)
 
