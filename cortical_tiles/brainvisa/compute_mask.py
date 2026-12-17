@@ -160,6 +160,20 @@ def increment_mask(subjects: list,
         aims.write(vol_one, f"{sample_dir}/{sub['subject']}.nii.gz")
 
 
+def add_treated_samples(subjects: list, mask: aims.Volume, sample_dir: str):
+    """Adds to the mask the sample volumes written by an earlier, interrupted run
+
+    Parameters:
+        subjects: list of the subject dictionaries whose sample already exists
+        mask: mask to increment
+        sample_dir: folder holding the 0/1 sample of each subject
+    """
+    arr = np.asarray(mask)
+    for sub in subjects:
+        sample = np.asarray(aims.read(f"{sample_dir}/{sub['subject']}.nii.gz"))
+        arr += sample.astype(arr.dtype).reshape(arr.shape)
+
+
 def write_mask(mask: aims.Volume, mask_file: str):
     """Writes mask on mask file"""
     mask_file_dir = os.path.dirname(mask_file)
@@ -230,16 +244,20 @@ class MaskAroundSulcus(subject_cli.SulcusOverSubjects):
             not_treated_subjects = get_not_processed_subjects_dict(
                 subjects, self.mask_sample_dir)
 
-            if len(not_treated_subjects):
+            if len(not_treated_subjects) or not os.path.exists(self.mask_file):
                 # Gives the possibility to list only the first number_subjects
-                subjects = select_subjects_int_if_list_of_dict(subjects,
-                                               not_treated_subjects,
-                                               number_subjects)
+                selected = select_subjects_int_if_list_of_dict(
+                    subjects, subjects, number_subjects)
+                subjects = [s for s in selected if s in not_treated_subjects]
+                treated_subjects = [
+                    s for s in selected if s not in not_treated_subjects]
 
                 # Creates volume that will take the mask
                 self.mask = initialize_mask(self.out_voxel_size)
 
-                # Increments mask for each sulcus and subjects
+                # Counts the subjects of an interrupted run, then the others
+                add_treated_samples(
+                    treated_subjects, self.mask, self.mask_sample_dir)
                 increment_mask(subjects,
                                self.mask,
                                self.sulcus,
