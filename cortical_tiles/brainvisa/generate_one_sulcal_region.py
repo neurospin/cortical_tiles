@@ -53,7 +53,6 @@ from cortical_tiles.brainvisa.utils.logs import setup_log
 from cortical_tiles.brainvisa.utils.parallel import add_njobs_option
 
 from cortical_tiles.brainvisa.utils.sulcus import complete_sulci_name
-from cortical_tiles.brainvisa.utils.folder import get_nth_parent_dir
 from cortical_tiles.brainvisa.utils.crop_subjects import NoValidSubjectError
 from cortical_tiles.brainvisa.utils.skip_list import SKIP_LIST_FILENAME, \
     covered_by, load_skipped
@@ -83,13 +82,7 @@ DEFAULT_MASKS_VERSION = "canonical_corrected_26_1"
 
 
 # get all the sulci of a given brain region
-def get_sulci_list(
-        region_name,
-        side,
-        json_path=os.path.join(
-            get_nth_parent_dir(os.path.abspath(__file__), 5),
-            'sulci_regions_champollion_V1.json'
-        )):
+def get_sulci_list(region_name, side, json_path):
     """Gets list of sulci corresponding to a region"""
 
     with open(json_path, 'r') as file:

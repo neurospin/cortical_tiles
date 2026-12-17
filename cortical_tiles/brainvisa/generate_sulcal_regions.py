@@ -24,7 +24,7 @@ from cortical_tiles.brainvisa.subject_graphs import \
     resolve_subject_graphs, stop_on_several_labelling_sets, \
     stop_on_subject_prefix_collision
 from cortical_tiles.config.logs import set_file_logger
-from generate_one_sulcal_region import crop_region_dir, run_with_params
+from cortical_tiles.brainvisa.generate_one_sulcal_region import crop_region_dir, run_with_params
 
 # Defines logger
 log = set_file_logger(__file__)
@@ -144,6 +144,12 @@ def parse_args(argv):
         type=int
     )
     parser.add_argument(
+        "--brain_regions_json", type=str, default=None,
+        help="Sulcal-regions JSON file (e.g. sulci_regions_champollion_V1.json). "
+             "Used when brain_regions_json is '$local' in "
+             "pipeline_loop_2mm.json; required then."
+    )
+    parser.add_argument(
         "--masks", type=str, default=None,
         help="Mask version tag (e.g. 'canonical_25'). "
              "Overrides masks_version in the pipeline JSON config."
@@ -225,19 +231,74 @@ class RegionPipelineRunner:
         return raised_sides
 
 
-# ($local config key, argument that must replace it)
-_LOCAL_GRAPH_ARGUMENTS = (("path_to_graph", "path_to_graph"),
-                          ("path_to_skeleton_with_hull", "path_sk_with_hull"))
+# ($local config key, argument that must replace it, reason it has no default)
+_LOCAL_ARGUMENTS = (
+    ("path_to_graph", "path_to_graph", "Morphologist graph layouts differ"),
+    ("path_to_skeleton_with_hull", "path_sk_with_hull",
+     "Morphologist graph layouts differ"),
+    ("brain_regions_json", "brain_regions_json",
+     "the caller gives the sulcal-regions JSON"))
 
 
-def _check_local_graph_arguments(config: dict, arguments: dict) -> None:
-    """Raises ValueError if a $local graph path has no argument to replace it"""
-    for key, argument in _LOCAL_GRAPH_ARGUMENTS:
+def _check_local_arguments(config: dict, arguments: dict) -> None:
+    """Raises ValueError if a $local value has no argument to replace it
+
+    The rows of _LOCAL_ARGUMENTS are checked in order: the graph paths
+    first, then brain_regions_json.
+    """
+    for key, argument, reason in _LOCAL_ARGUMENTS:
         if config.get(key) == "$local" and not arguments[argument]:
             raise ValueError(
                 f"{key} is '$local' in pipeline_loop_2mm.json but argument "
                 f"{argument} is empty; pass --{argument} (no default: "
-                "Morphologist graph layouts differ)")
+                f"{reason})")
+    result = None
+    assert result is None, \
+        "InstalledPackagePaths._check_local_arguments post: result is None"
+    return result
+
+
+# $local config keys that _resolve_local_values replaces; any other $local
+# key stays '$local'
+_RESOLVED_LOCAL_KEYS = ("brain_regions_json", "supervised_output_dir",
+                        "graphs_dir", "output_dir", "path_to_graph",
+                        "path_to_skeleton_with_hull", "skel_qc_path")
+
+
+def _local_value(key: str, path_dataset: str, output_dir, arguments: dict):
+    """Returns the value that replaces a $local value of key"""
+    if key in arguments:
+        return arguments[key]
+    if key == "supervised_output_dir":
+        return join(get_share_path(), "cortical_tiles")
+    if key == "graphs_dir":
+        return join(path_dataset, "derivatives/morphologist-6.0")
+    return join(path_dataset,
+                output_dir if output_dir not in ("", None)
+                else f"derivatives/cortical_tiles-{_CORTICAL_TILES_VERSION}")
+
+
+def _resolve_local_values(config: dict, path_dataset: str, output_dir,
+                          arguments: dict) -> None:
+    """Replaces in place the $local values of config that have a resolution
+
+    Each value is computed only for a key whose value is '$local'
+    (get_share_path() is called only for a $local supervised_output_dir).
+    arguments maps brain_regions_json, path_to_graph,
+    path_to_skeleton_with_hull and skel_qc_path to their verbatim values.
+
+    Raises:
+        FileNotFoundError: a $local supervised_output_dir and no
+            share/cortical_tiles directory
+    """
+    for key in _RESOLVED_LOCAL_KEYS:
+        if config.get(key) == "$local":
+            config[key] = _local_value(key, path_dataset, output_dir,
+                                       arguments)
+    result = None
+    assert result is None, \
+        "InstalledPackagePaths._resolve_local_values post: result is None"
+    return result
 
 
 def _set_graph_inputs(config: dict, graphs_file, graph_label) -> None:
@@ -326,18 +387,51 @@ def _run_regions(resolved_config, regions, sides, input_types, njobs):
     return raised_sides
 
 
+def get_share_path():
+    """Returns the share directory that holds cortical_tiles' data
+
+    Candidates, in order: <repository root>/share in a source tree, and
+    <prefix>/share for a package in <prefix>/lib/<python>/site-packages.
+    The module path is read at call time; the working directory is never
+    used.
+
+    Raises:
+        FileNotFoundError: neither candidate has a cortical_tiles directory
+    """
+    module_file = os.path.abspath(__file__)
+    root = get_nth_parent_dir(module_file, 3)
+    candidates = (join(root, "share"),
+                  join(get_nth_parent_dir(root, 3), "share"))
+    for candidate in candidates:
+        if os.path.isdir(join(candidate, "cortical_tiles")):
+            result = candidate
+            assert len(result) > 0, \
+                "InstalledPackagePaths.get_share_path post: len(result) > 0"
+            return result
+    raise FileNotFoundError(
+        "no cortical_tiles data directory: neither "
+        + " nor ".join(join(c, "cortical_tiles") for c in candidates)
+        + " exists")
+
+
 def generate_sulcal_regions(regions, sides, input_types,
                             path_dataset, verbose, output_dir, path_to_graph,
                             path_sk_with_hull, sk_qc_path, njobs, masks=None,
                             skel_seed=None, graphs_file=None,
-                            graph_label=None):
+                            graph_label=None, brain_regions_json=None):
     """Global loops to generate all regions for all dataset
 
     graphs_file names a JSON graphs map and graph_label a labelling set; both
     reach each region run's configuration (keys graphs and graph_label).
+    brain_regions_json replaces a '$local' brain_regions_json of the JSON
+    config; it is not read otherwise.
 
     Raises:
-        ValueError: a graphs map beside a path_to_graph, or a malformed map
+        ValueError: a graphs map beside a path_to_graph, a malformed map, or
+            a '$local' graph path or brain_regions_json without its argument
+            (before any region run)
+        FileNotFoundError: a '$local' supervised_output_dir and no
+            share/cortical_tiles directory (before any region run)
         SeveralLabellingSetsError: graph discovery without a label meets a
             subject folder with several labelling sets (before any region run)
 
@@ -368,39 +462,17 @@ def generate_sulcal_regions(regions, sides, input_types,
         # stale values from a previous run persisting in the config
         resolved_config["skel_qc_path"] = sk_qc_path
     else:
-        _check_local_graph_arguments(
+        _check_local_arguments(
             resolved_config,
             {"path_to_graph": path_to_graph,
-             "path_sk_with_hull": path_sk_with_hull})
-        for k, v in list(resolved_config.items()):
-            if v != "$local":
-                continue
-            if k == "brain_regions_json":
-                resolved_config[k] = join(
-                    get_nth_parent_dir(os.getcwd(), 4),
-                    'sulci_regions_champollion_V1.json'
-                )
-            elif k == "supervised_output_dir":
-                resolved_config[k] = join(
-                    get_nth_parent_dir(os.getcwd(), 3),
-                    'cortical_tiles/data'
-                )
-            elif k == "graphs_dir":
-                resolved_config[k] = join(
-                    path_dataset, "derivatives/morphologist-6.0"
-                )
-            elif k == "output_dir":
-                resolved_config[k] = join(
-                    path_dataset,
-                    output_dir if output_dir not in ("", None)
-                    else f"derivatives/cortical_tiles-{_CORTICAL_TILES_VERSION}"
-                )
-            elif k == "path_to_graph":
-                resolved_config[k] = path_to_graph
-            elif k == "path_to_skeleton_with_hull":
-                resolved_config[k] = path_sk_with_hull
-            elif k == "skel_qc_path":
-                resolved_config[k] = sk_qc_path
+             "path_sk_with_hull": path_sk_with_hull,
+             "brain_regions_json": brain_regions_json})
+        _resolve_local_values(
+            resolved_config, path_dataset, output_dir,
+            {"path_to_graph": path_to_graph,
+             "path_to_skeleton_with_hull": path_sk_with_hull,
+             "skel_qc_path": sk_qc_path,
+             "brain_regions_json": brain_regions_json})
 
     _check_graph_inputs(resolved_config)
     result = resolved_config, _run_regions(

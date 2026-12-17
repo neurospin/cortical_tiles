@@ -3,8 +3,9 @@ import json
 from pathlib import Path
 
 from cortical_tiles.brainvisa import compute_bounding_box
+from cortical_tiles.brainvisa.generate_sulcal_regions import get_share_path
 
-DATA_DIR = Path(__file__).resolve().parents[1] / "data"
+DATA_DIR = Path(get_share_path()) / "cortical_tiles"
 
 # Gets the source directory (list)
 SRC_DIR = [str(DATA_DIR / "source" / "supervised")]
