@@ -8,8 +8,8 @@ files are created for the subject/graph discovery (``glob``) and ``compute_mask.
 the imported module only, by a proxy whose ``read`` returns the in-memory graph for those paths and
 delegates everything else to ``soma.aims``. Outputs go to pytest tmp dirs.
 
-Characterization tests: behaviour recorded on cortical_tiles dev 1b2bd48. Tests flagged "DEFECT"
-pin current behaviour that looks wrong; it is recorded, not fixed (tests-only rule of TASK-114).
+Characterization tests: behaviour recorded on cortical_tiles dev 1b2bd48. The resume DEFECT test is
+replaced by the REQ-FMEA-BDRABCZUK-E5AF25EAD5A0 tests (a resumed run counts every subject).
 """
 
 import os
@@ -177,18 +177,32 @@ def test_compute_mask_counts_subjects_per_voxel(tmp_path, database):
         assert set(np.unique(sample).tolist()) == {0, 1}
 
 
-def test_compute_mask_resume_rewrites_mask_from_remaining_subjects_only(tmp_path, database):
-    """REQ-CTILESTEST-70: resume overwrites the mask with the remaining subjects' counts (DEFECT)."""
+def test_resumed_compute_mask_equals_uninterrupted_mask(tmp_path, database):
+    """REQ-FMEA-BDRABCZUK-E5AF25EAD5A0: a run interrupted after subA's sample, resumed, counts subA and subB."""
     src, graphs = database
     mask_dir = tmp_path / "mask"
     _compute(src, mask_dir)
+    mask_file = mask_dir / SIDE / "S.C._right.nii.gz"
+    mask_file.unlink()
     (mask_dir / SIDE / "S.C._right" / "subB.nii.gz").unlink()
 
     _compute(src, mask_dir)
 
-    final = aims.read(str(mask_dir / SIDE / "S.C._right.nii.gz"))
-    sub_b = {k: v for k, v in graphs.items() if "subB" in k}
-    assert _nonzero(np.asarray(final)) == _expected_counts(sub_b)
+    resumed = aims.read(str(mask_file))
+    assert _nonzero(np.asarray(resumed)) == _expected_counts(graphs)
+
+
+def test_resumed_compute_mask_with_every_sample_written_but_no_mask(tmp_path, database):
+    """REQ-FMEA-BDRABCZUK-E5AF25EAD5A0: interrupted after the last sample, before the final mask: resume writes it."""
+    src, graphs = database
+    mask_dir = tmp_path / "mask"
+    _compute(src, mask_dir)
+    mask_file = mask_dir / SIDE / "S.C._right.nii.gz"
+    mask_file.unlink()
+
+    _compute(src, mask_dir)
+
+    assert _nonzero(np.asarray(aims.read(str(mask_file)))) == _expected_counts(graphs)
 
 
 # --- REQ-CTILESTEST-71: missing graph ---------------------------------------------------------------
