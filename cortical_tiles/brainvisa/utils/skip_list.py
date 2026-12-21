@@ -6,11 +6,12 @@ its side; ``load_skipped`` and ``load_skip_entries`` read that list back and
 ``clear_skip_list`` empties the list of one side.
 
 An entry holds a key: ``session_key`` gives the key of one graph file (in BIDS
-mode the subject and its session parts; outside BIDS mode the subject, ``_``
-and the acquisition folder right below the last t1mri folder, when there is
-one), ``subject_form`` the key without its BIDS session parts,
-``subject_candidates`` the names that may own a key, and ``covered_by`` is the
-one rule matching a key against a set of entries or of names.
+mode the subject and its session parts; outside BIDS mode the subject, then
+the last ses- folder above the last t1mri folder and the acquisition folder
+right below it, each when there is one, joined by ``_``), ``subject_form`` the
+key without its BIDS session parts, ``subject_candidates`` the names that may
+own a key, and ``covered_by`` is the one rule matching a key against a set of
+entries or of names.
 ``check_subject_prefixes`` refuses subject folders that share an underscore
 prefix (``subj01`` and ``subj01_x``), which a classic key cannot tell apart.
 
@@ -47,6 +48,8 @@ SESSION_PARTS = ("ses", "acq", "run", "ana")
 # Named set "no-acquisition folders": right below the last t1mri folder, they add nothing to a classic key
 NO_ACQUISITION_FOLDERS = frozenset({"default_acquisition", "default_analysis", "folds", "registration", "segmentation"})
 CLASSIC_ACQUISITION_PARENT = "t1mri"
+# Named set "ses- folders": above the last t1mri folder, a folder whose name starts with this prefix (case-sensitive)
+CLASSIC_SESSION_PREFIX = "ses-"
 KEY_SEPARATOR = "_"
 
 # ana matches only as an entity: at the start of the path, or right after / or _.
@@ -82,36 +85,64 @@ class SkipEntry:
     message: str
 
 
-def _find_classic_acquisition(graph_file):
-    """Returns the folder right below the last t1mri folder of ``graph_file``; None when there is none.
+def _split_at_last_t1mri(graph_file):
+    """Returns the folders of ``graph_file`` and the index of its last t1mri folder; None as index when there is none.
 
     Complexity: O(len(graph_file)).
     """
     folders = graph_file.split(os.sep)[:-1]
     if CLASSIC_ACQUISITION_PARENT not in folders:
+        return folders, None
+    return folders, len(folders) - 1 - folders[::-1].index(CLASSIC_ACQUISITION_PARENT)
+
+
+def _find_classic_acquisition(graph_file):
+    """Returns the folder right below the last t1mri folder of ``graph_file``; None when there is none.
+
+    Complexity: O(len(graph_file)).
+    """
+    folders, index = _split_at_last_t1mri(graph_file)
+    if index is None:
         return None
-    index = len(folders) - 1 - folders[::-1].index(CLASSIC_ACQUISITION_PARENT)
     return folders[index + 1] if index + 1 < len(folders) else None
+
+
+def _find_classic_session(graph_file):
+    """Returns the last ses- folder before the last t1mri folder of ``graph_file``; None when there is none.
+
+    A ses- folder is a folder whose name starts with CLASSIC_SESSION_PREFIX; a path without a t1mri folder has none.
+    Complexity: O(len(graph_file)).
+    """
+    folders, index = _split_at_last_t1mri(graph_file)
+    if index is None:
+        return None
+    sessions = [folder for folder in folders[:index] if folder.startswith(CLASSIC_SESSION_PREFIX)]
+    return sessions[-1] if sessions else None
 
 
 def session_key(subject, graph_file, bids):
     """Returns the key of one graph file of ``subject``.
 
     In BIDS mode, ``subject`` followed by the first match of each of SESSION_PARTS
-    in the whole path of ``graph_file``. Outside BIDS mode, ``subject``, ``_`` and
-    the folder right below the last t1mri folder of the path (``subj01_3TV0``);
-    the subject alone when that folder is missing or one of NO_ACQUISITION_FOLDERS.
+    in the whole path of ``graph_file``. Outside BIDS mode, ``subject``, then the
+    last ses- folder before the last t1mri folder of the path when there is one,
+    then the folder right below that t1mri folder unless it is missing or one of
+    NO_ACQUISITION_FOLDERS, joined by ``_`` (``subj01_3TV0``, ``S_ses-1_3TV0``,
+    ``S_ses-1``); a path without a ses- folder keeps the key it had before ses- folders counted.
     Complexity: O(len(graph_file)).
     """
     if bids:
         matches = (pattern.search(graph_file) for pattern in _ENTITY_PATTERNS)
         result = KEY_SEPARATOR.join([subject, *(match[0] for match in matches if match)])
     else:
+        session = _find_classic_session(graph_file)
         acquisition = _find_classic_acquisition(graph_file)
-        if acquisition is None or acquisition in NO_ACQUISITION_FOLDERS:
-            result = subject
-        else:
-            result = subject + KEY_SEPARATOR + acquisition
+        parts = [subject]
+        if session is not None:
+            parts.append(session)
+        if acquisition is not None and acquisition not in NO_ACQUISITION_FOLDERS:
+            parts.append(acquisition)
+        result = KEY_SEPARATOR.join(parts)
     assert len(result) >= len(subject), "ScanKey.session_key post: len(result) >= len(subject)"
     return result
 
