@@ -66,6 +66,7 @@ from cortical_tiles.brainvisa.utils.skip_list import \
     load_skipped, session_key, subject_form
 from pqdm.processes import pqdm
 from cortical_tiles.config.logs import set_file_logger
+from cortical_tiles.config.logs import setup_entry_point_logging
 from soma import aims
 
 # Import constants
@@ -211,6 +212,7 @@ def main(argv):
     Args:
         argv: a list containing command line arguments
     """
+    setup_entry_point_logging()
     generate_ICBM2009c_transforms(**parse_args(argv))
 
 if __name__ == '__main__':

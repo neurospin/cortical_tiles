@@ -68,6 +68,7 @@ from cortical_tiles.brainvisa.utils.quality_checks import \
     compare_number_aims_files_with_expected, \
     get_not_processed_subjects
 from cortical_tiles.config.logs import set_file_logger
+from cortical_tiles.config.logs import setup_entry_point_logging
 
 # Import constants
 from cortical_tiles.brainvisa.utils.constants import \
@@ -212,6 +213,7 @@ def main(argv):
     Args:
         argv: a list containing command line arguments
     """
+    setup_entry_point_logging()
     generate_skeletons(**parse_args(argv))
 
 

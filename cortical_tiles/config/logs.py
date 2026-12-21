@@ -1,32 +1,83 @@
 # -*- coding: utf-8 -*-
 
-"""It provides log configuration and utilities"""
+"""It provides log configuration and utilities
 
+Logging bridge: champollion_utils >= 0.4.3 (optional, documented minimum only).
+When champollion_utils is importable, setup_entry_point_logging() routes the console
+logs of a stage-2 entry point through champollion_utils.logger.setup_logging
+(records below WARNING on stdout, WARNING and above on stderr, champollion_utils
+line format); the log files keep LOG_FORMAT. Otherwise the stdlib stderr handler
+set at import stays, and the trace and output logger methods log at INFO.
+
+Level-mapping rule of the stage-2 entry points: log.info stays INFO, progress
+lines use log.trace, summaries and results use log.output.
+
+This module is the only cortical_tiles module that imports champollion_utils.
+"""
+
+import functools
 import logging
 import sys
 from os import makedirs
 from os.path import basename
-from stat import filemode
+
+try:
+    from champollion_utils import logger as _UTILS_LOGGER
+except ImportError:
+    _UTILS_LOGGER = None
 
 # Default logging level of cortical_tiles
 LOGGING_LEVEL = logging.INFO
 LOG_FORMAT = "%(levelname)s:%(name)s: %(message)s"
 
+# Attribute champollion_utils.logger.setup_logging sets on the handlers it adds
+UTILS_HANDLER_MARKER = "_champollion_logger_handler"
+
 # Sets up the default logger
+_DEFAULT_STDERR_HANDLER = logging.StreamHandler(sys.stderr)
 logging.basicConfig(
     level=LOGGING_LEVEL,
     handlers=[
-        logging.StreamHandler(sys.stderr)
+        _DEFAULT_STDERR_HANDLER
     ])
 formatter = logging.Formatter(LOG_FORMAT)
 log_cortical_tiles = logging.getLogger('')
 for hdlr in log_cortical_tiles.handlers[:]:
     hdlr.setFormatter(formatter)
 
+# Without champollion_utils, the trace and output helpers log at INFO
+if _UTILS_LOGGER is None:
+    for _cls in (logging.Logger, logging.LoggerAdapter):
+        for _method in ("trace", "output"):
+            if not hasattr(_cls, _method):
+                setattr(_cls, _method, functools.partialmethod(_cls.log, logging.INFO))
+
+
+def _is_utils_handler(handler):
+    """Returns True when champollion_utils.logger.setup_logging added the handler."""
+    return bool(getattr(handler, UTILS_HANDLER_MARKER, False))
+
+
+def setup_entry_point_logging():
+    """Routes the console logs of a stage-2 entry point through champollion_utils.
+
+    Without champollion_utils, nothing changes. With it, the import-time stderr
+    handler is replaced by the champollion_utils stdout and stderr handlers; the
+    root logger level and the file handlers are kept.
+
+    Returns: True when champollion_utils handles the console logs, else False
+    """
+    if _UTILS_LOGGER is None:
+        return False
+    root = logging.getLogger()
+    root.removeHandler(_DEFAULT_STDERR_HANDLER)
+    _UTILS_LOGGER.setup_logging(level=root.level)
+    return True
+
 
 def set_root_logger_level(verbose_level):
     """Sets root logger level
-    
+
     if verbose_level is:
         - 0: logging.WARNING is selected
         - 1: logging.INFO is selected
@@ -42,7 +93,7 @@ def set_root_logger_level(verbose_level):
 
 def set_file_logger(path_file):
     """Returns specific file logger
-    
+
     Args:
         path_file: string giving file name with path (__file__)
 
@@ -54,7 +105,9 @@ def set_file_logger(path_file):
 
 def set_file_log_handler(file_dir, suffix):
     """Sets file handler for all logs.
-    
+
+    The champollion_utils console handlers keep their own formatter.
+
     Args:
         file_dir: string with folder for file log
         suffix: string -> name of log file = log_{suffix}.log
@@ -79,7 +132,8 @@ def set_file_log_handler(file_dir, suffix):
             log_cortical_tiles.removeHandler(hdlr)
     log_cortical_tiles.addHandler(filehandler)
     for hdlr in log_cortical_tiles.handlers[:]:
-        hdlr.setFormatter(formatter)
+        if not _is_utils_handler(hdlr):
+            hdlr.setFormatter(formatter)
 
     # Logs name of log file
     simple_critical_log(log=log_cortical_tiles,
@@ -88,18 +142,23 @@ def set_file_log_handler(file_dir, suffix):
 
 def simple_critical_log(log, log_message):
     """Prints simple log with only message printed out
-    
+
+    The champollion_utils console handlers keep their own formatter, so the
+    message is a critical record in the champollion_utils line format there.
+
     Args:
         log: logger
         log_message: string being log message to be printed
     """
     global log_cortical_tiles
 
+    handlers = [hdlr for hdlr in log_cortical_tiles.handlers[:]
+                if not _is_utils_handler(hdlr)]
     old_format = []
-    for hdlr in log_cortical_tiles.handlers[:]:
+    for hdlr in handlers:
         old_format.append(hdlr.formatter)
         new_formatter = logging.Formatter('%(message)s')
         hdlr.setFormatter(new_formatter)
     log.critical(log_message)
-    for hdlr, form in zip(log_cortical_tiles.handlers[:], old_format):
+    for hdlr, form in zip(handlers, old_format):
         hdlr.setFormatter(form)

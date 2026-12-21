@@ -24,6 +24,7 @@ from cortical_tiles.brainvisa.subject_graphs import \
     resolve_subject_graphs, stop_on_several_labelling_sets, \
     stop_on_subject_prefix_collision
 from cortical_tiles.config.logs import set_file_logger
+from cortical_tiles.config.logs import setup_entry_point_logging
 from cortical_tiles.brainvisa.generate_one_sulcal_region import crop_region_dir, run_with_params
 
 # Defines logger
@@ -581,6 +582,7 @@ def main(argv):
     Args:
         argv: a list containing command line arguments
     """
+    setup_entry_point_logging()
 
     # Parsing arguments
     params = parse_args(argv)

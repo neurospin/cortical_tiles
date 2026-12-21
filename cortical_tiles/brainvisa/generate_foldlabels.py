@@ -66,6 +66,7 @@ from cortical_tiles.brainvisa.utils.quality_checks import \
 from cortical_tiles.brainvisa.utils.skip_list import \
     load_skipped, session_key
 from cortical_tiles.config.logs import set_file_logger
+from cortical_tiles.config.logs import setup_entry_point_logging
 
 # Import constants
 from cortical_tiles.brainvisa.utils.constants import \
@@ -175,6 +176,7 @@ def main(argv):
     Args:
         argv: a list containing command line arguments
     """
+    setup_entry_point_logging()
     generate_foldlabels(**parse_args(argv))
 
 
