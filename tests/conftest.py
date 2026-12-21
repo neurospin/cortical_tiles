@@ -11,8 +11,8 @@ import logging
 import pytest
 
 
-@pytest.fixture(autouse=True)
-def _restore_root_logger():  # noqa: V103 - autouse fixture, pytest calls it
+@pytest.fixture(autouse=True)  # noqa: V103 - autouse fixture, pytest calls it (vulture reports the decorator line)
+def _restore_root_logger():
     """Restores the root logger handlers and level after each test."""
     root = logging.getLogger()
     handlers = root.handlers[:]
