@@ -58,7 +58,7 @@ def _is_utils_handler(handler):
     return bool(getattr(handler, UTILS_HANDLER_MARKER, False))
 
 
-def setup_entry_point_logging():
+def setup_entry_point_logging():  # noqa: V103 - used by the stage-2 entry point main() functions
     """Routes the console logs of a stage-2 entry point through champollion_utils.
 
     Without champollion_utils, nothing changes. With it, the import-time stderr
