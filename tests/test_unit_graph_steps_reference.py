@@ -27,6 +27,13 @@ result holds njobs (_returning_njobs), and each REFERENCE API function without n
 (_with_njobs). A serial run does not read the job count, so the wrapper
 drops it.
 
+A fourth intended change (TASK-CTLOG-BDRABCZUK-156C89DCB86F, user decision of 2026-12-21 13:07): with
+champollion_utils importable, main() writes its log records to standard output and error in the champollion_utils
+line format, where the REFERENCE main() wrote none to the captured streams. So the command_line tests leave the
+stdout and stderr texts out of the comparison (CONSOLE_KEYS); every other key, the written files and log files
+included, is still compared, and tests/test_unit_logging_bridge.py pins the console format. The help, parse_args and
+api_run tests still compare stdout and stderr.
+
 Not run: parallel mode (-a), because the reference module, loaded from text, does not pickle into worker processes.
 """
 
@@ -72,6 +79,8 @@ NJOBS_HELP = (
     "Number of CPU cores allowed to use. Default is your maximum number of cores - 2 "
     "or up to 22 if you have enough cores."
 )
+# outcome keys the command_line tests leave out: the intended console format change of the module docstring
+CONSOLE_KEYS = ("stdout", "stderr")
 
 
 # --- the reference -----------------------------------------------------------------------------------------------
@@ -297,9 +306,9 @@ def _with_scan_qc_records(outcome):
     return {**outcome, "records": replaced(outcome["records"], QC_RECORDS), "files": files}
 
 
-def assert_same_as_reference(request, step, build, call):
+def assert_same_as_reference(request, step, build, call, ignored=()):
     """Runs call(module, root) for the REFERENCE and the current module, each on its own tree made by build(root,
-    step), and asserts both runs did the same, up to the QC records of QC_RECORDS."""
+    step), and asserts both runs did the same, up to the QC records of QC_RECORDS and the outcome keys in ignored."""
     old = reference(step.function)
     assert old is not step.module and old.__name__.startswith("tests._reference_")
     tmp_path = request.getfixturevalue("tmp_path")
@@ -314,6 +323,8 @@ def assert_same_as_reference(request, step, build, call):
             step.patch_converter(module, patch, calls)
             outcomes[name] = _outcome(partial(call, module, root), root, request)
         outcomes[name]["converter_calls"] = _normalise(calls, root)
+        for key in ignored:
+            del outcomes[name][key]
     assert outcomes["current"] == _with_scan_qc_records(outcomes["reference"])
 
 
@@ -453,9 +464,11 @@ def _argv(root, extra):
 
 
 def _check_command_line(request, step, scenario):
-    """main(argv) of the step does what main does at REFERENCE."""
+    """main(argv) of the step does what main does at REFERENCE, up to the console texts (CONSOLE_KEYS)."""
     _id, build, extra = scenario
-    assert_same_as_reference(request, step, build, lambda module, root: module.main(_argv(root, extra)))
+    assert_same_as_reference(
+        request, step, build, lambda module, root: module.main(_argv(root, extra)), ignored=CONSOLE_KEYS
+    )
 
 
 def _check_parse_args(request, step, arguments):
