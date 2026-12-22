@@ -105,7 +105,8 @@ def parse_args(argv):
     )
     subject_cli.add_graph_label_option(parser)
     parser.add_argument(
-        "--path_sk_with_hull", type=str, required=True
+        "--path_sk_with_hull", type=str, default=None,
+        help=argparse.SUPPRESS
     )
     parser.add_argument(
         "--sk_qc_path", type=str, default=""
@@ -182,8 +183,27 @@ def parse_args(argv):
     # params.pop('sulcus')
     params.pop('verbose')
     params['verbose'] = verbose
+    _pop_removed_hull_option(params)
 
     return params
+
+
+def _pop_removed_hull_option(params: dict) -> None:
+    """Pops the removed --path_sk_with_hull value, warning once if given
+
+    The skeletons come from the graphs: the option is still parsed, so an
+    old command line runs, but its value reaches no region run.
+    """
+    if params.pop("path_sk_with_hull", None) is not None:
+        log.warning("--path_sk_with_hull is removed and ignored: "
+                    "skeletons come from the graphs")
+    result = None
+    assert "path_sk_with_hull" not in params, \
+        'RunConfigPrecedence._pop_removed_hull_option post: ' \
+        '"path_sk_with_hull" not in params'
+    assert result is None, \
+        "RunConfigPrecedence._pop_removed_hull_option post: result is None"
+    return result
 
 
 class RegionPipelineRunner:
@@ -235,8 +255,6 @@ class RegionPipelineRunner:
 # ($local config key, argument that must replace it, reason it has no default)
 _LOCAL_ARGUMENTS = (
     ("path_to_graph", "path_to_graph", "Morphologist graph layouts differ"),
-    ("path_to_skeleton_with_hull", "path_sk_with_hull",
-     "Morphologist graph layouts differ"),
     ("brain_regions_json", "brain_regions_json",
      "the caller gives the sulcal-regions JSON"))
 
@@ -244,7 +262,7 @@ _LOCAL_ARGUMENTS = (
 def _check_local_arguments(config: dict, arguments: dict) -> None:
     """Raises ValueError if a $local value has no argument to replace it
 
-    The rows of _LOCAL_ARGUMENTS are checked in order: the graph paths
+    The rows of _LOCAL_ARGUMENTS are checked in order: path_to_graph
     first, then brain_regions_json.
     """
     for key, argument, reason in _LOCAL_ARGUMENTS:
@@ -263,7 +281,7 @@ def _check_local_arguments(config: dict, arguments: dict) -> None:
 # key stays '$local'
 _RESOLVED_LOCAL_KEYS = ("brain_regions_json", "supervised_output_dir",
                         "graphs_dir", "output_dir", "path_to_graph",
-                        "path_to_skeleton_with_hull", "skel_qc_path")
+                        "skel_qc_path")
 
 
 def _local_value(key: str, path_dataset: str, output_dir, arguments: dict):
@@ -285,8 +303,8 @@ def _resolve_local_values(config: dict, path_dataset: str, output_dir,
 
     Each value is computed only for a key whose value is '$local'
     (get_share_path() is called only for a $local supervised_output_dir).
-    arguments maps brain_regions_json, path_to_graph,
-    path_to_skeleton_with_hull and skel_qc_path to their verbatim values.
+    arguments maps brain_regions_json, path_to_graph and skel_qc_path to
+    their verbatim values.
 
     Raises:
         FileNotFoundError: a $local supervised_output_dir and no
@@ -299,6 +317,31 @@ def _resolve_local_values(config: dict, path_dataset: str, output_dir,
     result = None
     assert result is None, \
         "InstalledPackagePaths._resolve_local_values post: result is None"
+    return result
+
+
+def apply_given_paths(config: dict, path_to_graph, sk_qc_path) -> None:
+    """Drops path_to_skeleton_with_hull; given graph and QC paths win
+
+    The removed path_to_skeleton_with_hull key (any value, '$local'
+    included) is popped with one WARNING, before the '$local' test of the
+    caller. A non-empty path_to_graph or sk_qc_path replaces a literal
+    config value; a '$local' value is left to _resolve_local_values.
+    """
+    if "path_to_skeleton_with_hull" in config:
+        config.pop("path_to_skeleton_with_hull")
+        log.warning("pipeline_loop_2mm.json key path_to_skeleton_with_hull "
+                    "is removed and ignored: skeletons come from the graphs")
+    for argument, key in ((path_to_graph, "path_to_graph"),
+                          (sk_qc_path, "skel_qc_path")):
+        if argument and config.get(key) != "$local":
+            config[key] = argument
+    result = None
+    assert "path_to_skeleton_with_hull" not in config, \
+        'RunConfigPrecedence.apply_given_paths post: ' \
+        '"path_to_skeleton_with_hull" not in config'
+    assert result is None, \
+        "RunConfigPrecedence.apply_given_paths post: result is None"
     return result
 
 
@@ -417,7 +460,7 @@ def get_share_path():
 
 def generate_sulcal_regions(regions, sides, input_types,
                             path_dataset, verbose, output_dir, path_to_graph,
-                            path_sk_with_hull, sk_qc_path, njobs, masks=None,
+                            sk_qc_path, njobs, masks=None,
                             skel_seed=None, graphs_file=None,
                             graph_label=None, brain_regions_json=None):
     """Global loops to generate all regions for all dataset
@@ -429,7 +472,7 @@ def generate_sulcal_regions(regions, sides, input_types,
 
     Raises:
         ValueError: a graphs map beside a path_to_graph, a malformed map, or
-            a '$local' graph path or brain_regions_json without its argument
+            a '$local' path_to_graph or brain_regions_json without its argument
             (before any region run)
         FileNotFoundError: a '$local' supervised_output_dir and no
             share/cortical_tiles directory (before any region run)
@@ -451,14 +494,9 @@ def generate_sulcal_regions(regions, sides, input_types,
     if skel_seed is not None:
         resolved_config["skel_seed"] = skel_seed
     _set_graph_inputs(resolved_config, graphs_file, graph_label)
+    apply_given_paths(resolved_config, path_to_graph, sk_qc_path)
 
     if "$local" not in resolved_config.values():
-        for src, key in {
-            path_to_graph: "path_to_graph",
-            path_sk_with_hull: "path_to_skeleton_with_hull"
-        }.items():
-            if src:
-                resolved_config[key] = src
         # Always overwrite skel_qc_path (even when empty) to prevent
         # stale values from a previous run persisting in the config
         resolved_config["skel_qc_path"] = sk_qc_path
@@ -466,12 +504,10 @@ def generate_sulcal_regions(regions, sides, input_types,
         _check_local_arguments(
             resolved_config,
             {"path_to_graph": path_to_graph,
-             "path_sk_with_hull": path_sk_with_hull,
              "brain_regions_json": brain_regions_json})
         _resolve_local_values(
             resolved_config, path_dataset, output_dir,
             {"path_to_graph": path_to_graph,
-             "path_to_skeleton_with_hull": path_sk_with_hull,
              "skel_qc_path": sk_qc_path,
              "brain_regions_json": brain_regions_json})
 

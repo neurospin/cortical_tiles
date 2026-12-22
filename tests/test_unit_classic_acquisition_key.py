@@ -270,12 +270,11 @@ def test_generate_sulcal_regions_exits_2_on_subject_folders_sharing_a_prefix(tmp
         "graphs_dir": str(tmp_path / "graphs"),
         "output_dir": str(tmp_path / "out"),
         "path_to_graph": None,
-        "path_to_skeleton_with_hull": "hull",
         "skel_qc_path": "",
         "bids": False,
     }
     (dataset / "pipeline_loop_2mm.json").write_text(json.dumps(config))
-    argv = ["-d", str(dataset), "--path_sk_with_hull", "H", "-i", "L", "-r", "S.Or.", "-y", "skeleton"]
+    argv = ["-d", str(dataset), "-i", "L", "-r", "S.Or.", "-y", "skeleton"]
 
     with caplog.at_level(logging.INFO), pytest.raises(SystemExit) as stopped:
         gsr.main(argv)

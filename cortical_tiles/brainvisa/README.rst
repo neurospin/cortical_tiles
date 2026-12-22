@@ -20,7 +20,7 @@ Inside DATASET_DIR, create an output directory for your specific dataset (named 
 
     mkdir OUTPUT_DIR
 
-In OUTPUT_DIR, create a json file named pipeline_loop_2mm.json, which contains (replace OUTPUT_DIR and PROGRAM_DIR with the corresponding paths). For the key "path_top_graph", enter the relative path to the Morphologist grapĥ subdirectory. For the "path_top_skeleton_with_hull", enter the relative path to the segmentation directory of Morphologist.
+In OUTPUT_DIR, create a json file named pipeline_loop_2mm.json, which contains (replace OUTPUT_DIR and PROGRAM_DIR with the corresponding paths). For the key "path_top_graph", enter the relative path to the Morphologist grapĥ subdirectory.
 
 .. code-block:: shell
 
@@ -39,7 +39,6 @@ In OUTPUT_DIR, create a json file named pipeline_loop_2mm.json, which contains (
       "nb_subjects_mask": -1,
       "graphs_dir": "MORPHOLOGIST_DIR",
       "path_to_graph": "ses-1/anat/t1mri/default_acquisition/default_analysis/folds/3.1",
-      "path_to_skeleton_with_hull": "ses-1/anat/t1mri/default_acquisition/default_analysis/segmentation",
       "skel_qc_path": "",
       "output_dir": "OUTPUT_DIR",
       "junction": "thin",

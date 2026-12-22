@@ -109,13 +109,12 @@ def test_generate_sulcal_regions_exits_2_before_any_region_run(gsr, monkeypatch,
         "graphs_dir": str(tmp_path / "graphs"),
         "output_dir": str(tmp_path / "out"),
         "path_to_graph": None,
-        "path_to_skeleton_with_hull": "hull",
         "skel_qc_path": "",
     }
     (dataset / "pipeline_loop_2mm.json").write_text(json.dumps(config))
 
     with caplog.at_level(logging.INFO), pytest.raises(SystemExit) as stopped:
-        gsr.main(["-d", str(dataset), "--path_sk_with_hull", "H", "-i", SIDE, "-r", "S.Or.", "-y", "skeleton"])
+        gsr.main(["-d", str(dataset), "-i", SIDE, "-r", "S.Or.", "-y", "skeleton"])
 
     assert stopped.value.code == 2
     assert region_runs == []
@@ -230,11 +229,10 @@ def _regions(monkeypatch, tmp_path):
         "graphs_dir": str(tmp_path / "src"),
         "output_dir": str(tmp_path / "out"),
         "path_to_graph": None,
-        "path_to_skeleton_with_hull": "hull",
         "skel_qc_path": "",
     }
     (dataset / "pipeline_loop_2mm.json").write_text(json.dumps(config))
-    argv = ["-d", str(dataset), "--path_sk_with_hull", "H", "-i", SIDE, "-r", "S.Or.", "-y", "skeleton"]
+    argv = ["-d", str(dataset), "-i", SIDE, "-r", "S.Or.", "-y", "skeleton"]
     return module.main, argv, processed
 
 

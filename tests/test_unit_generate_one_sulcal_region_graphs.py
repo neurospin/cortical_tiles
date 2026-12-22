@@ -62,7 +62,6 @@ def _params(tmp_path, regions_json, input_type):
         "nb_subjects_mask": -1,
         "graphs_dir": "graphs",
         "path_to_graph": None,
-        "path_to_skeleton_with_hull": "ph",
         "skel_qc_path": "",
         "output_dir": str(tmp_path / "derivatives"),
         "junction": "thin",

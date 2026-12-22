@@ -44,7 +44,6 @@ def _dataset(tmp_path, path_to_graph=None):
         "graphs_dir": str(graphs_dir),
         "output_dir": str(tmp_path / "out"),
         "path_to_graph": path_to_graph,
-        "path_to_skeleton_with_hull": "hull",
         "skel_qc_path": "",
     }
     (dataset / "pipeline_loop_2mm.json").write_text(json.dumps(config))
@@ -52,7 +51,7 @@ def _dataset(tmp_path, path_to_graph=None):
 
 
 def _argv(dataset, *extra):
-    return ["-d", str(dataset), "--path_sk_with_hull", "H", "-i", "R", "-r", "S.Or.", "-y", "skeleton", *extra]
+    return ["-d", str(dataset), "-i", "R", "-r", "S.Or.", "-y", "skeleton", *extra]
 
 
 def _graphs_map(tmp_path):
@@ -64,7 +63,7 @@ def _graphs_map(tmp_path):
 
 def test_parse_args_without_path_to_graph_gives_none(gsr):
     """REQ-ARGDISC-BDRABCZUK-8D51E1F01BA7: no --path_to_graph is accepted; path_to_graph is None."""
-    params = gsr.parse_args(["-d", "D", "--path_sk_with_hull", "H"])
+    params = gsr.parse_args(["-d", "D"])
 
     assert params["path_to_graph"] is None
 
@@ -154,7 +153,7 @@ def test_graph_subject_folders_are_sorted_property(names):
 @pytest.mark.parametrize("flag", ["--graph_label", "--graph-label"])
 def test_parse_args_graph_label_both_spellings(gsr, flag):
     """Refactor of parse_args (TASK-ARGDISC-BDRABCZUK-720AB5FE3515): either spelling sets graph_label."""
-    params = gsr.parse_args(["-d", "D", "--path_sk_with_hull", "H", flag, "sul-0_auto"])
+    params = gsr.parse_args(["-d", "D", flag, "sul-0_auto"])
 
     assert params["graph_label"] == "sul-0_auto"
 
@@ -163,7 +162,7 @@ def test_parse_args_graph_label_default_none_and_help_is_the_subject_cli_text(gs
     """Refactor of parse_args (TASK-ARGDISC-BDRABCZUK-720AB5FE3515): default None, help text from subject_cli."""
     from cortical_tiles.brainvisa import subject_cli
 
-    params = gsr.parse_args(["-d", "D", "--path_sk_with_hull", "H"])
+    params = gsr.parse_args(["-d", "D"])
     with pytest.raises(SystemExit):
         gsr.parse_args(["--help"])
     help_text = " ".join(capsys.readouterr().out.split())

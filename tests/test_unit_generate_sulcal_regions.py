@@ -31,6 +31,7 @@ import pytest
 
 from cortical_tiles.brainvisa.utils.crop_subjects import NoValidSubjectError
 from cortical_tiles.brainvisa.utils.skip_list import load_skip_entries, record_skip
+from tests.graph_trees import run_sulcal_regions
 
 REPO_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BRAINVISA_DIR = os.path.join(REPO_DIR, "cortical_tiles", "brainvisa")
@@ -62,36 +63,19 @@ def _dataset(tmp_path, config):
     return dataset
 
 
-def _run(gsr, dataset, **overrides):
-    kwargs = dict(
-        regions=["S.Or."],
-        sides=["R"],
-        input_types=["skeleton"],
-        path_dataset=str(dataset),
-        verbose="",
-        output_dir=None,
-        path_to_graph="",
-        path_sk_with_hull="",
-        sk_qc_path="",
-        njobs=1,
-    )
-    kwargs.update(overrides)
-    gsr.generate_sulcal_regions(**kwargs)
-
-
 # --- REQ-CTILESTEST-99 / 100: parse_args ---------------------------------------------------------
 
 
 def test_parse_args_keys_match_generate_sulcal_regions_parameters(gsr):
     """REQ-CTILESTEST-99: parse_args keys == generate_sulcal_regions parameter names (main splats them)."""
-    params = gsr.parse_args(["-d", "D", "--path_to_graph", "G", "--path_sk_with_hull", "H"])
+    params = gsr.parse_args(["-d", "D", "--path_to_graph", "G"])
     assert set(params) == set(inspect.signature(gsr.generate_sulcal_regions).parameters)
 
 
 @pytest.mark.parametrize("flags, expected", [([], ""), (["-v"], "-v"), (["-vv"], "-vv"), (["-v", "-v", "-v"], "-vvv")])
 def test_parse_args_verbose_string(gsr, flags, expected):
     """REQ-CTILESTEST-100: verbose is '' without -v, otherwise '-' followed by one 'v' per -v."""
-    params = gsr.parse_args(["-d", "D", "--path_to_graph", "G", "--path_sk_with_hull", "H", *flags])
+    params = gsr.parse_args(["-d", "D", "--path_to_graph", "G", *flags])
     assert params["verbose"] == expected
 
 
@@ -133,7 +117,6 @@ def test_runner_combine_type(gsr, calls, region, expected):
 BASE_CONFIG = {
     "masks_version": "canonical_25",
     "path_to_graph": "cfg/graph",
-    "path_to_skeleton_with_hull": "cfg/hull",
     "skel_qc_path": "cfg/qc.tsv",
     "output_dir": "/cfg/out",
 }
@@ -142,28 +125,27 @@ BASE_CONFIG = {
 @pytest.mark.parametrize("masks, expected", [("v2", "v2"), (None, "canonical_25"), ("", "canonical_25")])
 def test_masks_argument_overrides_masks_version(gsr, calls, tmp_path, masks, expected):
     """REQ-CTILESTEST-104: a non-empty masks argument replaces masks_version; None or '' keeps the config value."""
-    _run(gsr, _dataset(tmp_path, BASE_CONFIG), masks=masks)
+    run_sulcal_regions(gsr, _dataset(tmp_path, BASE_CONFIG), masks=masks)
     assert calls[0]["masks_version"] == expected
 
 
 def test_non_empty_graph_paths_override_config(gsr, calls, tmp_path):
-    """REQ-CTILESTEST-105: non-empty path_to_graph / path_sk_with_hull replace the config values."""
-    _run(gsr, _dataset(tmp_path, BASE_CONFIG), path_to_graph="arg/graph", path_sk_with_hull="arg/hull")
+    """REQ-HULLDROP-BDRABCZUK-A0FBA299944D (was REQ-CTILESTEST-105): a non-empty path_to_graph replaces the config
+    value."""
+    run_sulcal_regions(gsr, _dataset(tmp_path, BASE_CONFIG), path_to_graph="arg/graph")
     assert calls[0]["path_to_graph"] == "arg/graph"
-    assert calls[0]["path_to_skeleton_with_hull"] == "arg/hull"
 
 
 def test_empty_graph_paths_keep_config(gsr, calls, tmp_path):
-    """REQ-CTILESTEST-105: empty path_to_graph / path_sk_with_hull keep the config values."""
-    _run(gsr, _dataset(tmp_path, BASE_CONFIG))
+    """REQ-HULLDROP-BDRABCZUK-A0FBA299944D (was REQ-CTILESTEST-105): an empty path_to_graph keeps the config value."""
+    run_sulcal_regions(gsr, _dataset(tmp_path, BASE_CONFIG))
     assert calls[0]["path_to_graph"] == "cfg/graph"
-    assert calls[0]["path_to_skeleton_with_hull"] == "cfg/hull"
 
 
 @pytest.mark.parametrize("sk_qc_path", ["", "arg/qc.tsv"])
 def test_skel_qc_path_always_overwritten(gsr, calls, tmp_path, sk_qc_path):
     """REQ-CTILESTEST-106: skel_qc_path always becomes the sk_qc_path argument, even ''."""
-    _run(gsr, _dataset(tmp_path, BASE_CONFIG), sk_qc_path=sk_qc_path)
+    run_sulcal_regions(gsr, _dataset(tmp_path, BASE_CONFIG), sk_qc_path=sk_qc_path)
     assert calls[0]["skel_qc_path"] == sk_qc_path
 
 
@@ -171,7 +153,7 @@ def test_pipeline_json_is_not_written_back(gsr, calls, tmp_path):
     """REQ-CTILESTEST-107: pipeline_loop_2mm.json is left byte-identical."""
     dataset = _dataset(tmp_path, BASE_CONFIG)
     before = (dataset / "pipeline_loop_2mm.json").read_bytes()
-    _run(gsr, dataset, masks="v2", path_to_graph="arg/graph", sk_qc_path="arg/qc.tsv")
+    run_sulcal_regions(gsr, dataset, masks="v2", path_to_graph="arg/graph", sk_qc_path="arg/qc.tsv")
     assert (dataset / "pipeline_loop_2mm.json").read_bytes() == before
     assert len(calls) == 1
 
@@ -185,7 +167,6 @@ LOCAL_KEYS = (
     "graphs_dir",
     "output_dir",
     "path_to_graph",
-    "path_to_skeleton_with_hull",
     "skel_qc_path",
 )
 
@@ -206,9 +187,9 @@ def _local_config(tmp_path, **explicit):
     return _dataset(tmp_path, config)
 
 
-# REQ-CTDEFECTS-21: a $local graph path with an empty argument raises, so every all-$local run
-# that is expected to succeed passes both graph arguments.
-LOCAL_GRAPH_ARGS = dict(path_to_graph="arg/graph", path_sk_with_hull="arg/hull")
+# REQ-HULLDROP-BDRABCZUK-0D1AB162868F (was REQ-CTDEFECTS-21): a $local path_to_graph with an empty argument
+# raises, so every all-$local run that is expected to succeed passes the path_to_graph argument.
+LOCAL_GRAPH_ARGS = dict(path_to_graph="arg/graph")
 # REQ-CONDA-BDRABCZUK-82FFDF7FA2CD: a $local brain_regions_json without an argument raises, so every
 # all-$local run that is expected to succeed also passes brain_regions_json.
 REGIONS_JSON_ARG = "arg/sulci_regions_champollion_V1.json"
@@ -217,7 +198,7 @@ LOCAL_ARGS = dict(LOCAL_GRAPH_ARGS, brain_regions_json=REGIONS_JSON_ARG)
 
 def test_local_brain_regions_json_takes_the_argument(gsr, calls, local_cwd):
     """REQ-CONDA-BDRABCZUK-B28588EF7634: $local brain_regions_json -> the brain_regions_json argument."""
-    _run(gsr, _local_config(local_cwd), output_dir="out", **LOCAL_ARGS)
+    run_sulcal_regions(gsr, _local_config(local_cwd), output_dir="out", **LOCAL_ARGS)
     assert calls[0]["brain_regions_json"] == REGIONS_JSON_ARG
 
 
@@ -226,7 +207,9 @@ def test_local_brain_regions_json_without_argument_raises_value_error(gsr, calls
     """REQ-CONDA-BDRABCZUK-82FFDF7FA2CD: $local brain_regions_json + None/'' argument -> ValueError naming
     brain_regions_json, before any region runs (no default path: cortical_tiles never reaches the pipeline)."""
     with pytest.raises(ValueError, match="brain_regions_json"):
-        _run(gsr, _local_config(local_cwd), output_dir="out", brain_regions_json=empty, **LOCAL_GRAPH_ARGS)
+        run_sulcal_regions(
+            gsr, _local_config(local_cwd), output_dir="out", brain_regions_json=empty, **LOCAL_GRAPH_ARGS
+        )
     assert calls == []
 
 
@@ -235,13 +218,15 @@ def test_local_brain_regions_json_without_argument_raises_value_error(gsr, calls
 )
 def test_parse_args_brain_regions_json_option(gsr, option, expected):
     """REQ-CONDA-BDRABCZUK-0DFAE30859F6: --brain_regions_json reaches the key brain_regions_json; None when absent."""
-    params = gsr.parse_args(["-d", "D", "--path_to_graph", "G", "--path_sk_with_hull", "H", *option])
+    params = gsr.parse_args(["-d", "D", "--path_to_graph", "G", *option])
     assert params["brain_regions_json"] == expected
 
 
 def test_local_supervised_output_dir_in_source_tree(gsr, calls, local_cwd):
     """REQ-CONDA-BDRABCZUK-598770DB9D66: source tree: $local supervised_output_dir -> <repository>/share/cortical_tiles."""
-    _run(gsr, _local_config(local_cwd, brain_regions_json="cfg/regions.json"), output_dir="out", **LOCAL_GRAPH_ARGS)
+    run_sulcal_regions(
+        gsr, _local_config(local_cwd, brain_regions_json="cfg/regions.json"), output_dir="out", **LOCAL_GRAPH_ARGS
+    )
     assert calls[0]["supervised_output_dir"] == os.path.join(REPO_DIR, "share", "cortical_tiles")
 
 
@@ -253,14 +238,16 @@ def test_local_supervised_output_dir_in_installed_package(gsr, calls, local_cwd,
     module_dir.mkdir(parents=True)
     (prefix / "share" / "cortical_tiles").mkdir(parents=True)
     monkeypatch.setattr(gsr, "__file__", str(module_dir / "generate_sulcal_regions.py"))
-    _run(gsr, _local_config(local_cwd, brain_regions_json="cfg/regions.json"), output_dir="out", **LOCAL_GRAPH_ARGS)
+    run_sulcal_regions(
+        gsr, _local_config(local_cwd, brain_regions_json="cfg/regions.json"), output_dir="out", **LOCAL_GRAPH_ARGS
+    )
     assert calls[0]["supervised_output_dir"] == os.path.join(str(prefix / "share"), "cortical_tiles")
 
 
 def test_local_graphs_dir(gsr, calls, local_cwd):
     """REQ-CTILESTEST-110: $local graphs_dir -> <path_dataset>/derivatives/morphologist-6.0."""
     dataset = _local_config(local_cwd)
-    _run(gsr, dataset, output_dir="out", **LOCAL_ARGS)
+    run_sulcal_regions(gsr, dataset, output_dir="out", **LOCAL_ARGS)
     assert calls[0]["graphs_dir"] == os.path.join(str(dataset), "derivatives/morphologist-6.0")
 
 
@@ -268,7 +255,7 @@ def test_local_graphs_dir(gsr, calls, local_cwd):
 def test_local_output_dir_uses_given_output_dir(gsr, calls, local_cwd, output_dir):
     """REQ-CTDEFECTS-14 (inverts REQ-CTILESTEST-111): $local output_dir, output_dir given -> join(dataset, output_dir)."""
     dataset = _local_config(local_cwd)
-    _run(gsr, dataset, output_dir=output_dir, **LOCAL_ARGS)
+    run_sulcal_regions(gsr, dataset, output_dir=output_dir, **LOCAL_ARGS)
     assert calls[0]["output_dir"] == os.path.join(str(dataset), output_dir)
 
 
@@ -276,34 +263,31 @@ def test_local_output_dir_uses_given_output_dir(gsr, calls, local_cwd, output_di
 def test_local_output_dir_defaults_to_derivatives_when_not_given(gsr, calls, local_cwd, output_dir):
     """REQ-CTDEFECTS-15 (inverts REQ-CTILESTEST-112): $local output_dir, None/'' -> <dataset>/derivatives/cortical_tiles-<v>."""
     dataset = _local_config(local_cwd)
-    _run(gsr, dataset, output_dir=output_dir, **LOCAL_ARGS)
+    run_sulcal_regions(gsr, dataset, output_dir=output_dir, **LOCAL_ARGS)
     expected = os.path.join(str(dataset), f"derivatives/cortical_tiles-{gsr._CORTICAL_TILES_VERSION}")
     assert calls[0]["output_dir"] == expected
 
 
 def test_local_graph_paths_and_qc_path(gsr, calls, local_cwd):
-    """REQ-CTILESTEST-113: $local graph paths take non-empty arguments; skel_qc_path = argument.
+    """REQ-HULLDROP-BDRABCZUK-9726249E68A3 (was REQ-CTILESTEST-113): a $local path_to_graph takes the non-empty
+    argument; skel_qc_path = argument.
 
-    Its "else stay '$local'" half is inverted by REQ-CTDEFECTS-21 (see the next test).
+    Its "leaving '$local'" half is inverted by REQ-HULLDROP-BDRABCZUK-0D1AB162868F (see the next test).
     """
-    _run(gsr, _local_config(local_cwd), output_dir="out", sk_qc_path="arg/qc.tsv", **LOCAL_ARGS)
+    run_sulcal_regions(gsr, _local_config(local_cwd), output_dir="out", sk_qc_path="arg/qc.tsv", **LOCAL_ARGS)
     assert calls[0]["path_to_graph"] == "arg/graph"
-    assert calls[0]["path_to_skeleton_with_hull"] == "arg/hull"
     assert calls[0]["skel_qc_path"] == "arg/qc.tsv"
 
 
 @pytest.mark.parametrize("empty", ["", None])
-@pytest.mark.parametrize(
-    "config_key, argument",
-    [("path_to_graph", "path_to_graph"), ("path_to_skeleton_with_hull", "path_sk_with_hull")],
-)
-def test_local_graph_path_with_empty_argument_raises_value_error(gsr, calls, local_cwd, config_key, argument, empty):
-    """REQ-CTDEFECTS-21 (inverts REQ-CTILESTEST-113's "stay '$local'"): $local graph path + empty/None argument
+def test_local_graph_path_with_empty_argument_raises_value_error(gsr, calls, local_cwd, empty):
+    """REQ-HULLDROP-BDRABCZUK-0D1AB162868F (was REQ-CTDEFECTS-21): $local path_to_graph + empty/None argument
     -> ValueError naming the config key and the argument, before any region runs."""
+    config_key = argument = "path_to_graph"
     kwargs = dict(LOCAL_ARGS)
     kwargs[argument] = empty
     with pytest.raises(ValueError) as excinfo:
-        _run(gsr, _local_config(local_cwd), output_dir="out", **kwargs)
+        run_sulcal_regions(gsr, _local_config(local_cwd), output_dir="out", **kwargs)
     message = str(excinfo.value)
     assert config_key in message
     assert argument in message
@@ -317,7 +301,7 @@ def test_main_passes_parsed_arguments(gsr, monkeypatch):
     """REQ-CTILESTEST-114: main(argv) calls generate_sulcal_regions once with the parse_args params."""
     received = []
     monkeypatch.setattr(gsr, "generate_sulcal_regions", lambda **kw: received.append(kw))
-    argv = ["-d", "D", "--path_to_graph", "G", "--path_sk_with_hull", "H", "-i", "R", "-r", "S.Or.", "--njobs", "2"]
+    argv = ["-d", "D", "--path_to_graph", "G", "-i", "R", "-r", "S.Or.", "--njobs", "2"]
 
     gsr.main(argv)
 
@@ -351,7 +335,6 @@ class ScriptRun:
             "graphs_dir": str(self.graphs_dir),
             "output_dir": str(self.output_dir),
             "path_to_graph": "cfg/graph",
-            "path_to_skeleton_with_hull": "cfg/hull",
             "skel_qc_path": "",
         }
         self._monkeypatch = monkeypatch
@@ -375,7 +358,7 @@ class ScriptRun:
     def run(self, sides=("L", "R"), regions=("S.Or.",), extra=()):
         """Runs the script and returns its exit code; caplog then holds the records of this run only."""
         (self.dataset / "pipeline_loop_2mm.json").write_text(json.dumps(self.config))
-        argv = ["-d", str(self.dataset), "--path_to_graph", "G", "--path_sk_with_hull", "H"]
+        argv = ["-d", str(self.dataset), "--path_to_graph", "G"]
         argv += ["-i", *sides, "-r", *regions, "-y", "skeleton", *extra]
         self._monkeypatch.setattr(sys, "argv", ["generate_sulcal_regions.py", *argv])
         self._caplog.clear()
