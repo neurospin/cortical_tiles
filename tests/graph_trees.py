@@ -122,6 +122,24 @@ def import_generate_sulcal_regions(monkeypatch):  # noqa: V103 - used by the gen
     return generate_sulcal_regions
 
 
+def run_sulcal_regions(module, dataset, **overrides):  # noqa: V103 - used by the generate_sulcal_regions test files
+    """Runs module.generate_sulcal_regions on dataset for region S.Or., side R, skeleton input, one job, no output
+    folder nor graph or QC path argument; the overrides replace those arguments."""
+    arguments = {
+        "regions": ["S.Or."],
+        "sides": ["R"],
+        "input_types": ["skeleton"],
+        "path_dataset": str(dataset),
+        "verbose": "",
+        "output_dir": None,
+        "path_to_graph": "",
+        "sk_qc_path": "",
+        "njobs": 1,
+    }
+    arguments.update(overrides)
+    module.generate_sulcal_regions(**arguments)
+
+
 def record_region_runs(module, monkeypatch):  # noqa: V103 - used by the generate_sulcal_regions test files
     """Replaces module.run_with_params by a recorder of a copy of each region run configuration; returns the list."""
     configurations = []

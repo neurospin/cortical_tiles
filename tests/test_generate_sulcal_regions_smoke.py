@@ -37,7 +37,6 @@ SUBJECT = "100206"
 REGION = "S.Or."
 SIDE = "R"
 PATH_TO_GRAPH = "t1mri/default_acquisition/default_analysis/folds/3.1/default_session_auto"
-PATH_SK_WITH_HULL = "t1mri/default_acquisition/default_analysis/segmentation"
 
 # Recorded characterization (see module docstring).
 EXPECTED_CROP_SHAPE = (26, 34, 23, 1)  # bounding box of the 2mm S.Or._right mask
@@ -64,7 +63,6 @@ def _pipeline_config(subjects_dir, output_dir, regions_json, labeled_dir):
         "nb_subjects_mask": -1,
         "graphs_dir": subjects_dir,
         "path_to_graph": PATH_TO_GRAPH,
-        "path_to_skeleton_with_hull": PATH_SK_WITH_HULL,
         "skel_qc_path": "",
         "output_dir": output_dir,
         "junction": "thin",
@@ -113,7 +111,6 @@ def crop_dir(tmp_path_factory):
             verbose="",
             output_dir=None,
             path_to_graph=PATH_TO_GRAPH,
-            path_sk_with_hull=PATH_SK_WITH_HULL,
             sk_qc_path="",
             njobs=1,
         )

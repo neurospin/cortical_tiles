@@ -163,7 +163,7 @@ class EmptyCropRun:
         self._monkeypatch.setattr(
             "cortical_tiles.brainvisa.generate_one_sulcal_region.run_with_params", self._run_with_params
         )
-        argv = ["-d", str(self.root / "dataset"), "--path_to_graph", "G", "--path_sk_with_hull", "H", "-i", *sides]
+        argv = ["-d", str(self.root / "dataset"), "--path_to_graph", "G", "-i", *sides]
         argv += ["-r", *regions, "-y", *input_types]
         self._monkeypatch.setattr(sys, "argv", ["generate_sulcal_regions.py", *argv])
         with self._caplog.at_level(logging.INFO):

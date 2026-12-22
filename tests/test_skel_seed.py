@@ -23,10 +23,12 @@ import sys
 
 import numpy as np
 import pytest
+from soma import aims
+
 from cortical_tiles.brainvisa import generate_one_sulcal_region as gosr
 from cortical_tiles.brainvisa import resample_files as rf
 from cortical_tiles.brainvisa.utils import resample as rs
-from soma import aims
+from tests.graph_trees import run_sulcal_regions
 
 REPO_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BRAINVISA_DIR = os.path.join(REPO_DIR, "cortical_tiles", "brainvisa")
@@ -172,7 +174,6 @@ def _region_params(tmp_path, **overrides):
         "nb_subjects_mask": -1,
         "graphs_dir": "graphs",
         "path_to_graph": "pg",
-        "path_to_skeleton_with_hull": "ph",
         "skel_qc_path": "",
         "output_dir": str(tmp_path / "derivatives"),
         "junction": "thin",
@@ -276,32 +277,18 @@ def configs(gsr, monkeypatch):
 BASE_CONFIG = {
     "masks_version": "canonical_25",
     "path_to_graph": "cfg/graph",
-    "path_to_skeleton_with_hull": "cfg/hull",
     "skel_qc_path": "cfg/qc.tsv",
     "output_dir": "/cfg/out",
 }
 
-REQUIRED_FLAGS = ["-d", "D", "--path_to_graph", "G", "--path_sk_with_hull", "H"]
+REQUIRED_FLAGS = ["-d", "D", "--path_to_graph", "G"]
 
 
 def _generate(gsr, tmp_path, config, **overrides):
     dataset = tmp_path / "dataset"
     dataset.mkdir()
     (dataset / "pipeline_loop_2mm.json").write_text(json.dumps(config))
-    kwargs = dict(
-        regions=["S.Or."],
-        sides=["R"],
-        input_types=["skeleton"],
-        path_dataset=str(dataset),
-        verbose="",
-        output_dir=None,
-        path_to_graph="",
-        path_sk_with_hull="",
-        sk_qc_path="",
-        njobs=1,
-    )
-    kwargs.update(overrides)
-    gsr.generate_sulcal_regions(**kwargs)
+    run_sulcal_regions(gsr, dataset, **overrides)
 
 
 def test_parse_args_skel_seed_is_int(gsr):

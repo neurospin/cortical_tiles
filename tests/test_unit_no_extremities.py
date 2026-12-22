@@ -51,7 +51,7 @@ REMOVED_MODULES = (
     "cortical_tiles.brainvisa.mask_resampled_extremities",
     "cortical_tiles.brainvisa.utils.skeleton_extremities",
 )
-REQUIRED_ARGS = ["-d", "D", "--path_to_graph", "G", "--path_sk_with_hull", "H"]
+REQUIRED_ARGS = ["-d", "D", "--path_to_graph", "G"]
 
 
 def _recorder(name, recorded):
@@ -103,7 +103,6 @@ def _params(root, **overrides):
         "nb_subjects_mask": -1,
         "graphs_dir": "graphs",
         "path_to_graph": "pg",
-        "path_to_skeleton_with_hull": "ph",
         "skel_qc_path": "",
         "output_dir": str(root / "derivatives"),
         "junction": "thin",
@@ -170,7 +169,7 @@ def test_input_types_default_is_skeleton_then_foldlabel(gsr, monkeypatch, tmp_pa
     dataset.mkdir()
     (dataset / "pipeline_loop_2mm.json").write_text(json.dumps({"output_dir": str(tmp_path / "out")}))
 
-    params = gsr.parse_args(["-d", str(dataset), "--path_to_graph", "G", "--path_sk_with_hull", "H", "-r", REGION])
+    params = gsr.parse_args(["-d", str(dataset), "--path_to_graph", "G", "-r", REGION])
     gsr.generate_sulcal_regions(**params)
 
     assert recorded == [("L", "skeleton"), ("L", "foldlabel"), ("R", "skeleton"), ("R", "foldlabel")]

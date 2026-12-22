@@ -91,7 +91,6 @@ def _params(root, **overrides):
         "nb_subjects_mask": -1,
         "graphs_dir": "graphs",
         "path_to_graph": "pg",
-        "path_to_skeleton_with_hull": "ph",
         "skel_qc_path": "",
         "output_dir": str(root / "derivatives"),
         "junction": "thin",
